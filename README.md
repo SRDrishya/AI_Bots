@@ -28,6 +28,10 @@ This folder contains a small collection of beginner-friendly Python applications
 - A browser-based interview question bank: collects real interview questions from the web (never AI-written) for each technology on the resume, with AI answers pitched at the selected experience level, semantic search (LangChain + Chroma), practice scoring, and PDF/DOCX/HTML export after review.
 - Run it from the InterviewPrep folder with `python -m app` after configuring an AI key; see its README for setup.
 
+### SpendLens
+- A Gmail spending tracker that reads bank, UPI and merchant emails to show monthly spending by category, top merchants, and a searchable list of spendings. It emails you the month's totals on the last day of the month.
+- A FastAPI backend with a React (Vite) UI. Run it from the SpendLens folder after setting up Google OAuth; see its README for setup.
+
 ## Getting Started
 1. Open the project folder you want to use.
 2. Install any required dependencies if needed.
