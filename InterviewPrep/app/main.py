@@ -31,7 +31,7 @@ from app.models import (
     Technology,
     bank_key,
 )
-from app.services import ai, catalog, export, practice
+from app.services import ai, catalog, claude_code, export, practice
 from app.services.ai import NO_KEY_HINT, AIError
 from app.services.builder import BankBuilder, regenerate_answer
 from app.services.storage import Storage, now_iso
@@ -40,6 +40,8 @@ from app.services.vectors import EmbeddingError, QuestionIndex
 log = logging.getLogger(__name__)
 STATIC_DIR = BASE_DIR / "static"
 BUILD_MODES = ("build", "more", "answers")
+QUESTION_COUNTS = (25, 50, 100, 150, 200)   # choices in the UI
+MAX_QUESTIONS_PER_RUN = 300
 EXPORT_TYPES = {"pdf": "application/pdf", "html": "text/html; charset=utf-8",
                 "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document"}
 
@@ -53,6 +55,7 @@ async def lifespan(app: FastAPI):
     app.state.index = index
     app.state.builder = BankBuilder(storage, index)
     storage.load_resume()  # imports the JobSearchAgent resume on first start
+    ai.set_mode(storage.load_provider())
     yield
 
 
@@ -126,7 +129,8 @@ Exp = Query(DEFAULT_EXPERIENCE, alias="exp")
 
 @app.get("/", include_in_schema=False)
 async def index():
-    return FileResponse(STATIC_DIR / "index.html")
+    # no-cache: the browser re-checks the page every time, so UI updates show up on a normal refresh
+    return FileResponse(STATIC_DIR / "index.html", headers={"Cache-Control": "no-cache"})
 
 
 # ---------- status & resume ----------
@@ -140,7 +144,11 @@ async def status(request: Request):
         "resume_chars": len(_storage(request).load_resume()), "questions_per_tech": env.questions_per_tech,
         "experiences": [{"key": e.key, "label": e.label} for e in EXPERIENCE_LEVELS],
         "default_experience": DEFAULT_EXPERIENCE,
+        "question_counts": list(QUESTION_COUNTS),
         "companies": _storage(request).load_companies(),
+        "provider": ai.mode(),
+        "providers": [{"key": k, "label": v} for k, v in ai.MODES.items()],
+        "claude_code_path": claude_code.find_executable(),
     }
 
 
@@ -157,8 +165,18 @@ async def put_resume(body: ResumeUpdate, request: Request):
 
 @app.put("/api/preferences")
 async def put_preferences(body: PreferencesUpdate, request: Request):
-    """Target companies: their candidates' interview reports are searched first."""
-    return {"companies": _storage(request).save_companies(body.companies)}
+    """Target companies (their candidates' interview reports are searched first) and the AI provider."""
+    storage = _storage(request)
+    if body.provider is not None:
+        if body.provider not in ai.MODES:
+            raise HTTPException(400, f"provider must be one of {', '.join(ai.MODES)}")
+        if body.provider == "claude_code" and not claude_code.find_executable():
+            raise HTTPException(400, "Claude Code was not found — install it, or set CLAUDE_CODE_PATH in .env")
+        storage.save_provider(body.provider)
+        ai.set_mode(body.provider)
+    if body.companies is not None:
+        storage.save_companies(body.companies)
+    return {"companies": storage.load_companies(), "provider": ai.mode()}
 
 
 # ---------- technologies ----------
@@ -232,14 +250,16 @@ async def get_bank(slug: str, request: Request, exp: str = Exp):
 
 
 @app.post("/api/banks/{slug}/build")
-async def build_bank(slug: str, request: Request, exp: str = Exp, mode: str = Query("build")):
+async def build_bank(slug: str, request: Request, exp: str = Exp, mode: str = Query("build"),
+                     count: int | None = Query(None, ge=5, le=MAX_QUESTIONS_PER_RUN)):
+    """count: how many new questions this run adds (the "Questions" selector in the UI)."""
     if mode not in BUILD_MODES:
         raise HTTPException(400, f"mode must be one of {', '.join(BUILD_MODES)}")
     _require_ai()
     tech, experience, key = _resolve(request, slug, exp)
     if mode != "build":
         _bank_or_404(_storage(request), key)
-    return _builder(request).start(tech, experience, mode)
+    return _builder(request).start(tech, experience, mode, count if mode != "answers" else None)
 
 
 @app.get("/api/jobs/{slug}")
