@@ -10,18 +10,56 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 STATIC_DIR = BASE_DIR / "static"
 load_dotenv(dotenv_path=BASE_DIR / ".env", override=False)
 
+# Same model setup as InterviewPrep / JobSearchAgent: Gemini first, Claude as fallback.
+DEFAULT_GEMINI_MODEL = "gemini-3.8-flash"
+DEFAULT_GEMINI_FALLBACKS = "gemini-3.5-flash-lite"
+DEFAULT_ANTHROPIC_MODEL = "claude-opus-5-5"
+AI_PROVIDERS = ("gemini", "anthropic")
+
+DEFAULT_SCAN_SECONDS = 15   # how often the recipes folder is checked for new or changed files
+
 
 @dataclass(frozen=True)
 class Settings:
     host: str
     port: int
-    data_dir: Path   # saved recipes and (later) the vector index live here
+    recipes_dir: Path      # drop recipe files (text, PDF, images) here
+    data_dir: Path         # converted recipes + the list of processed files
+    scan_seconds: int
+    gemini_api_key: str
+    gemini_model: str
+    gemini_fallback_models: list[str]
+    anthropic_api_key: str
+    anthropic_model: str
+    ai_provider: str       # main provider; the other one (if its key is set) is the fallback
+
+
+def _int_env(name: str, default: int) -> int:
+    try:
+        return int(os.getenv(name, "").strip() or default)
+    except ValueError:
+        return default
+
+
+def _ai_provider() -> str:
+    value = os.getenv("AI_PROVIDER", "").strip().lower()
+    value = "anthropic" if value == "claude" else value
+    return value if value in AI_PROVIDERS else "gemini"
 
 
 def get_settings() -> Settings:
-    port_text = os.getenv("PORT", "8020").strip() or "8020"
     return Settings(
         host=os.getenv("HOST", "127.0.0.1").strip() or "127.0.0.1",
-        port=int(port_text),
-        data_dir=Path(os.getenv("DATA_DIR", str(BASE_DIR / "data"))),
+        port=_int_env("PORT", 8020),
+        recipes_dir=Path(os.getenv("RECIPES_DIR", "").strip() or BASE_DIR / "recipes"),
+        data_dir=Path(os.getenv("DATA_DIR", "").strip() or BASE_DIR / "data"),
+        scan_seconds=max(3, _int_env("SCAN_SECONDS", DEFAULT_SCAN_SECONDS)),
+        gemini_api_key=os.getenv("GEMINI_API_KEY", "").strip(),
+        gemini_model=os.getenv("GEMINI_MODEL", "").strip() or DEFAULT_GEMINI_MODEL,
+        gemini_fallback_models=[
+            m.strip() for m in os.getenv("GEMINI_FALLBACK_MODELS", DEFAULT_GEMINI_FALLBACKS).split(",") if m.strip()
+        ],
+        anthropic_api_key=os.getenv("ANTHROPIC_API_KEY", "").strip(),
+        anthropic_model=os.getenv("ANTHROPIC_MODEL", "").strip() or DEFAULT_ANTHROPIC_MODEL,
+        ai_provider=_ai_provider(),
     )

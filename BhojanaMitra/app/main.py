@@ -1,23 +1,86 @@
 """FastAPI app: JSON API under /api plus the single-page UI at /.
 
-The assistant will grow in parts (recipe search over saved recipes with RAG, cook-along steps,
-kitchen timers, pantry). Each part gets its own module under app/ and its own /api routes;
-recipe search is one part of the app, not the whole app.
+The assistant grows in parts (recipe library, recipe search with RAG, cook-along, kitchen timers).
+Each part has its own module under app/services and its own /api routes; recipe search is one
+part of the app, not the whole app.
 """
 from __future__ import annotations
 
-from fastapi import FastAPI
+import asyncio
+import contextlib
+import logging
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
-from app.config import STATIC_DIR
+from app.config import STATIC_DIR, get_settings
+from app.models import Recipe
+from app.services import ai
+from app.services.library import RecipeLibrary
+from app.services.reader import SUPPORTED
 
-app = FastAPI(title="BhojanaMitra")
+log = logging.getLogger(__name__)
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    settings = get_settings()
+    library = RecipeLibrary(settings.recipes_dir, settings.data_dir)
+    app.state.library = library
+    watcher = asyncio.create_task(library.watch(settings.scan_seconds))
+    log.info("Watching %s for recipe files (every %ss)", settings.recipes_dir, settings.scan_seconds)
+    yield
+    watcher.cancel()
+    with contextlib.suppress(asyncio.CancelledError):
+        await watcher
+
+
+app = FastAPI(title="BhojanaMitra", lifespan=lifespan)
+
+
+def _library(request: Request) -> RecipeLibrary:
+    return request.app.state.library
 
 
 @app.get("/api/health")
 def health() -> dict:
     return {"status": "ok", "app": "BhojanaMitra"}
+
+
+@app.get("/api/recipes")
+def list_recipes(request: Request) -> list[Recipe]:
+    return _library(request).list_recipes()
+
+
+@app.get("/api/recipes/{recipe_id}")
+def get_recipe(recipe_id: str, request: Request) -> Recipe:
+    recipe = _library(request).get_recipe(recipe_id)
+    if recipe is None:
+        raise HTTPException(404, "Recipe not found")
+    return recipe
+
+
+@app.get("/api/library")
+def library_status(request: Request) -> dict:
+    library = _library(request)
+    return {
+        "folder": str(library.recipes_dir),
+        "supported": sorted(SUPPORTED),
+        "ai_ready": ai.ai_available(),
+        "ai_hint": None if ai.ai_available() else ai.NO_KEY_HINT,
+        "working_on": library.working_on,
+        "last_scan": library.last_scan,
+        "files": [r.model_dump() for r in library.file_records()]
+                 + [{"file": name, "status": "waiting", "recipe_ids": [], "error": None} for name in library.waiting],
+    }
+
+
+@app.post("/api/library/scan")
+async def scan_now(request: Request) -> dict:
+    """Check the folder right away, and retry files that failed before."""
+    return await _library(request).scan(retry_failed=True)
 
 
 @app.get("/", include_in_schema=False)

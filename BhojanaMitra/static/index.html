@@ -183,6 +183,97 @@
     }
     .tag.later { background: #fdebd0; color: var(--cinnamon); }
 
+    /* My recipes */
+    .library-bar {
+      display: flex; flex-wrap: wrap; gap: 12px 20px; align-items: center; justify-content: space-between;
+      background: var(--paper); border: 2px solid var(--border); border-radius: var(--radius);
+      padding: 16px 20px; box-shadow: var(--shadow);
+    }
+    .library-bar .folder { font-size: 0.92rem; color: var(--clove-soft); }
+    .library-bar code {
+      background: #fdf0dc; color: var(--cinnamon); padding: 2px 8px; border-radius: 6px; font-size: 0.88rem;
+      word-break: break-all;
+    }
+    .status-line { font-size: 0.9rem; margin-top: 4px; color: var(--clove-soft); }
+    .status-line.busy { color: var(--chilli); font-weight: 600; }
+    .status-line.warn { color: var(--chilli-dark); font-weight: 600; }
+
+    details.files { margin-top: 12px; }
+    details.files summary { cursor: pointer; color: var(--cinnamon); font-weight: 600; padding: 4px 0; }
+    .file-row {
+      display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap;
+      padding: 8px 4px; border-bottom: 1px dashed var(--border); font-size: 0.92rem;
+    }
+    .file-row .name { font-weight: 600; }
+    .file-row .error { color: var(--chilli-dark); font-size: 0.86rem; flex-basis: 100%; }
+    .pill {
+      font-size: 0.74rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.3px;
+      padding: 2px 9px; border-radius: 999px; background: var(--curry-leaf-soft); color: var(--curry-leaf);
+    }
+    .pill.failed { background: #fbe0da; color: var(--chilli-dark); }
+    .pill.no_recipe, .pill.unsupported, .pill.waiting { background: #fdebd0; color: var(--cinnamon); }
+
+    .recipe-grid {
+      display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 16px; margin-top: 18px;
+    }
+    .recipe-card {
+      text-align: left; cursor: pointer; font: inherit; color: inherit;
+      background: var(--paper); border: 2px solid var(--border); border-radius: var(--radius);
+      padding: 18px; box-shadow: var(--shadow); transition: transform 0.12s ease, border-color 0.12s ease;
+    }
+    .recipe-card:hover { transform: translateY(-2px); border-color: var(--saffron); }
+    .recipe-card h3 { margin: 0 0 6px; font-family: Georgia, serif; color: var(--chilli); font-size: 1.15rem; }
+    .recipe-card .meta { font-size: 0.86rem; color: var(--clove-soft); }
+    .recipe-card .from { margin-top: 10px; font-size: 0.78rem; color: #a08672; }
+    .diet {
+      display: inline-block; width: 14px; height: 14px; border: 2px solid var(--curry-leaf);
+      border-radius: 3px; position: relative; vertical-align: -2px; margin-right: 6px;
+    }
+    .diet::after {
+      content: ""; position: absolute; inset: 2px; border-radius: 50%; background: var(--curry-leaf);
+    }
+    .diet.non-veg, .diet.egg { border-color: var(--cinnamon); }
+    .diet.non-veg::after, .diet.egg::after { background: var(--cinnamon); }
+    .empty {
+      margin-top: 18px; padding: 28px; text-align: center; color: var(--clove-soft);
+      border: 2px dashed var(--border); border-radius: var(--radius);
+    }
+
+    /* Recipe detail */
+    dialog {
+      border: none; border-radius: 20px; padding: 0; max-width: 720px; width: calc(100% - 32px);
+      background: var(--paper); color: var(--clove); box-shadow: 0 20px 60px rgba(59, 36, 22, 0.35);
+    }
+    dialog::backdrop { background: rgba(59, 36, 22, 0.45); }
+    .detail-head {
+      background: linear-gradient(90deg, var(--chilli), var(--saffron)); color: var(--paper);
+      padding: 22px 26px; position: relative;
+    }
+    .detail-head h2 { margin: 0; font-family: Georgia, serif; font-size: 1.7rem; }
+    .detail-head p { margin: 6px 0 0; opacity: 0.95; }
+    .close-btn {
+      position: absolute; top: 14px; right: 16px; border: none; background: rgba(255, 253, 248, 0.25);
+      color: var(--paper); width: 34px; height: 34px; border-radius: 50%; font-size: 1.2rem; cursor: pointer;
+    }
+    .detail-body { padding: 22px 26px 26px; max-height: 65vh; overflow-y: auto; }
+    .detail-body h3 { color: var(--cinnamon); margin: 18px 0 8px; }
+    .detail-body h3:first-child { margin-top: 0; }
+    .ingredients { list-style: none; padding: 0; margin: 0; columns: 2; column-gap: 24px; }
+    .ingredients li { padding: 4px 0; break-inside: avoid; }
+    .ingredients .qty { color: var(--cinnamon); font-weight: 600; }
+    .ingredients .note, .optional { color: var(--clove-soft); font-size: 0.88rem; }
+    .steps { padding-left: 22px; margin: 0; }
+    .steps li { padding: 6px 0; }
+    .timer-badge {
+      display: inline-block; margin-left: 6px; padding: 1px 9px; border-radius: 999px;
+      background: #fff4d6; color: var(--cinnamon); font-size: 0.82rem; font-weight: 600;
+      border: 1px solid var(--turmeric);
+    }
+    .tags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+    .tags span { background: rgba(255, 253, 248, 0.25); padding: 2px 10px; border-radius: 999px; font-size: 0.8rem; }
+    .notes-box { background: var(--curry-leaf-soft); border-radius: 12px; padding: 12px 14px; }
+    @media (max-width: 600px) { .ingredients { columns: 1; } }
+
     footer {
       text-align: center;
       padding: 24px;
@@ -205,6 +296,7 @@
     </div>
     <nav>
       <a href="#pantry">Find a recipe</a>
+      <a href="#library">My recipes</a>
       <a href="#coming">What's cooking</a>
     </nav>
   </header>
@@ -240,6 +332,32 @@
       <div class="notice" id="notice" role="status"></div>
     </section>
 
+    <h2 class="section-title" id="library">My recipes</h2>
+    <section>
+      <div class="library-bar">
+        <div>
+          <div class="folder">Drop recipe files (text, PDF or photos) into <code id="folderPath">recipes</code></div>
+          <div class="status-line" id="libraryStatus">Loading…</div>
+        </div>
+        <button class="btn btn-primary" id="scanBtn">Check folder now</button>
+      </div>
+      <details class="files" id="filesBox">
+        <summary id="filesSummary">Files</summary>
+        <div id="fileList"></div>
+      </details>
+      <div class="recipe-grid" id="recipeGrid"></div>
+    </section>
+
+    <dialog id="recipeDialog" aria-labelledby="detailTitle">
+      <div class="detail-head">
+        <button class="close-btn" id="closeDialog" aria-label="Close">×</button>
+        <h2 id="detailTitle"></h2>
+        <p id="detailMeta"></p>
+        <div class="tags" id="detailTags"></div>
+      </div>
+      <div class="detail-body" id="detailBody"></div>
+    </dialog>
+
     <h2 class="section-title" id="coming">What's cooking</h2>
     <section class="features">
       <article class="feature" style="--accent: var(--chilli)">
@@ -263,8 +381,8 @@
       <article class="feature" style="--accent: var(--curry-leaf)">
         <div class="icon">🧺</div>
         <h3>My recipes</h3>
-        <p>Save your family's recipes so BhojanaMitra can cook them with you.</p>
-        <span class="tag later">Later</span>
+        <p>Drop recipe notes, PDFs or photos in the recipes folder and they are read and organised for you.</p>
+        <span class="tag">Ready</span>
       </article>
     </section>
   </main>
@@ -338,6 +456,159 @@
       notice.classList.remove("show");
       input.focus();
     });
+
+    // ---------- My recipes ----------
+    const STATUS_LABEL = { converted: "Converted", failed: "Failed", no_recipe: "No recipe",
+                           unsupported: "Not supported", waiting: "Waiting for AI" };
+    const DIET_LABEL = { veg: "Veg", vegan: "Vegan", egg: "Egg", "non-veg": "Non-veg" };
+    let shownRecipes = "";
+
+    function el(tag, className, text) {
+      const node = document.createElement(tag);
+      if (className) node.className = className;
+      if (text !== undefined && text !== null) node.textContent = text;
+      return node;
+    }
+
+    function timeAgo(iso) {
+      if (!iso) return "not yet";
+      const seconds = Math.round((Date.now() - new Date(iso)) / 1000);
+      if (seconds < 60) return "just now";
+      if (seconds < 3600) return `${Math.round(seconds / 60)} min ago`;
+      return new Date(iso).toLocaleString();
+    }
+
+    function recipeMeta(recipe) {
+      const parts = [];
+      if (recipe.cuisine) parts.push(recipe.cuisine);
+      if (recipe.total_minutes) parts.push(`${recipe.total_minutes} min`);
+      if (recipe.servings) parts.push(`serves ${recipe.servings}`);
+      parts.push(`${recipe.ingredients.length} ingredients`);
+      return parts.join(" · ");
+    }
+
+    function renderLibrary(status) {
+      document.getElementById("folderPath").textContent = status.folder;
+      const line = document.getElementById("libraryStatus");
+      line.className = "status-line";
+      if (!status.ai_ready) {
+        line.textContent = `AI isn't set up, so new files can't be read. ${status.ai_hint}`;
+        line.classList.add("warn");
+      } else if (status.working_on) {
+        line.textContent = `Reading ${status.working_on}…`;
+        line.classList.add("busy");
+      } else {
+        line.textContent = `Watching the folder. Last checked ${timeAgo(status.last_scan)}.`;
+      }
+
+      const files = status.files;
+      const failed = files.filter(f => f.status === "failed").length;
+      document.getElementById("filesSummary").textContent =
+        `Files (${files.length})` + (failed ? ` · ${failed} failed` : "");
+      const list = document.getElementById("fileList");
+      list.replaceChildren(...files.map(file => {
+        const row = el("div", "file-row");
+        row.append(el("span", "name", file.file), el("span", `pill ${file.status}`, STATUS_LABEL[file.status]));
+        if (file.recipe_ids.length) row.append(el("span", "meta", `${file.recipe_ids.length} recipe(s)`));
+        if (file.error && file.status !== "converted") row.append(el("span", "error", file.error));
+        return row;
+      }));
+      if (failed) document.getElementById("filesBox").open = true;
+    }
+
+    function renderRecipes(recipes) {
+      const key = JSON.stringify(recipes.map(r => [r.id, r.converted_at]));
+      if (key === shownRecipes) return;   // nothing changed; keep the grid as it is
+      shownRecipes = key;
+      const grid = document.getElementById("recipeGrid");
+      if (!recipes.length) {
+        grid.replaceChildren(el("div", "empty",
+          "No recipes yet. Drop a recipe file into the folder above and it will show up here in a moment."));
+        return;
+      }
+      grid.replaceChildren(...recipes.map(recipe => {
+        const card = el("button", "recipe-card");
+        card.type = "button";
+        const title = el("h3");
+        if (recipe.diet) {
+          const mark = el("span", `diet ${recipe.diet}`);
+          mark.title = DIET_LABEL[recipe.diet];
+          title.append(mark);
+        }
+        title.append(recipe.title);
+        card.append(title, el("div", "meta", recipeMeta(recipe)));
+        if (recipe.description) card.append(el("div", "meta", recipe.description));
+        card.append(el("div", "from", `from ${recipe.source_file}`));
+        card.onclick = () => showRecipe(recipe);
+        return card;
+      }));
+    }
+
+    function showRecipe(recipe) {
+      document.getElementById("detailTitle").textContent = recipe.title;
+      const meta = [recipe.diet ? DIET_LABEL[recipe.diet] : null, recipeMeta(recipe)].filter(Boolean).join(" · ");
+      document.getElementById("detailMeta").textContent = recipe.description ? `${recipe.description} — ${meta}` : meta;
+      document.getElementById("detailTags").replaceChildren(...recipe.tags.map(tag => el("span", null, tag)));
+
+      const body = document.getElementById("detailBody");
+      const ingredientList = el("ul", "ingredients");
+      recipe.ingredients.forEach(item => {
+        const li = el("li");
+        const amount = [item.quantity, item.unit].filter(Boolean).join(" ");
+        if (amount) li.append(el("span", "qty", amount + " "));
+        li.append(item.name);
+        if (item.note) li.append(el("span", "note", `, ${item.note}`));
+        if (item.optional) li.append(el("span", "optional", " (optional)"));
+        ingredientList.append(li);
+      });
+      const stepList = el("ol", "steps");
+      recipe.steps.forEach(step => {
+        const li = el("li", null, step.text);
+        if (step.timer_minutes) li.append(el("span", "timer-badge", `⏲ ${step.timer_minutes} min`));
+        stepList.append(li);
+      });
+      const parts = [el("h3", null, "Ingredients"), ingredientList, el("h3", null, "Steps"), stepList];
+      if (recipe.notes) parts.push(el("h3", null, "Notes"), el("div", "notes-box", recipe.notes));
+      parts.push(el("p", "optional", `Read from ${recipe.source_file} by ${recipe.converted_by}`));
+      body.replaceChildren(...parts);
+      document.getElementById("recipeDialog").showModal();
+    }
+
+    document.getElementById("closeDialog").onclick = () => document.getElementById("recipeDialog").close();
+    document.getElementById("recipeDialog").addEventListener("click", event => {
+      if (event.target.id === "recipeDialog") event.target.close();   // click on the backdrop
+    });
+
+    async function refreshLibrary() {
+      try {
+        const [status, recipes] = await Promise.all([
+          fetch("/api/library").then(r => r.json()),
+          fetch("/api/recipes").then(r => r.json()),
+        ]);
+        renderLibrary(status);
+        renderRecipes(recipes);
+      } catch (error) {
+        document.getElementById("libraryStatus").textContent = "Couldn't reach the app. Is it running?";
+      }
+    }
+
+    const scanBtn = document.getElementById("scanBtn");
+    scanBtn.addEventListener("click", async () => {
+      scanBtn.disabled = true;
+      scanBtn.textContent = "Checking…";
+      const poll = setInterval(refreshLibrary, 1500);   // show "Reading <file>…" while it works
+      try {
+        await fetch("/api/library/scan", { method: "POST" });
+      } finally {
+        clearInterval(poll);
+        scanBtn.disabled = false;
+        scanBtn.textContent = "Check folder now";
+        refreshLibrary();
+      }
+    });
+
+    refreshLibrary();
+    setInterval(refreshLibrary, 5000);
   </script>
 </body>
 </html>

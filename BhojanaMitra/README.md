@@ -7,24 +7,71 @@ The app is built in parts. Recipe search is one part, not the whole app:
 
 | Part | What it does | Status |
 |------|--------------|--------|
-| Recipe finder | Answers from saved recipes using RAG, matched to your ingredients | Next |
+| Recipe library | Drop recipe files (text, PDF, photos) in a folder; AI converts them into structured recipes | Ready |
+| Recipe finder | Answers from the saved recipes using RAG, matched to your ingredients | Next |
 | Cook along | Shows one step at a time while you cook | Later |
 | Kitchen timers | Timers started from recipe steps, several at once | Later |
-| My recipes | Save your own recipes | Later |
 
-Right now the home page and the ingredient picker are in place.
+## Adding recipes
 
-## Run
+Put recipe files in the `recipes/` folder. Sub-folders are fine.
+
+| Type | Examples |
+|------|----------|
+| Text | `.txt`, `.md`: typed notes, a WhatsApp message, a page copied from a website |
+| PDF | `.pdf`: cookbook pages, including scanned ones |
+| Images | `.jpg`, `.jpeg`, `.png`, `.webp`: a photo of a handwritten recipe card |
+
+While the app runs it checks the folder every 15 seconds (`SCAN_SECONDS`):
+
+- **New file**: AI reads it and saves each recipe in it to `data/recipes/<id>.json`.
+- **Changed file**: converted again, and its old recipes are replaced.
+- **Deleted file**: its recipes are removed.
+- **Unchanged file**: skipped, so there's no AI cost.
+
+One file can hold several recipes (`recipes/chutneys.txt` holds two). A file that fails to convert
+is not retried on its own. It is retried when you change it or press **Check folder now**. If no
+AI key is set, files wait and are converted as soon as a key is added.
+
+The files in `recipes/` are the originals and are committed to git. `data/` is generated, is not
+committed, and can be deleted at any time; everything is then converted again.
+
+### Recipe format
+
+Each converted recipe looks like this (see `app/models.py`):
+
+```json
+{
+  "id": "tomato-rice",
+  "title": "Tomato Rice",
+  "cuisine": "South Indian",
+  "diet": "veg",
+  "tags": ["lunch", "rice", "one-pot"],
+  "servings": 3,
+  "ingredients": [{"name": "rice", "quantity": "1", "unit": "cup", "note": "washed", "optional": false}],
+  "steps": [{"text": "Soak the rice", "timer_minutes": 20}],
+  "notes": "Goes well with raita",
+  "source_file": "tomato-rice.txt"
+}
+```
+
+`timer_minutes` is set only when the recipe states a time. Kitchen timers will use it later.
+
+## Setup
 
 ```bash
 cd BhojanaMitra
 python -m venv .venv
 .venv\Scripts\activate        # Windows  (source .venv/bin/activate on macOS/Linux)
 pip install -r requirements.txt
+copy .env.example .env        # then add GEMINI_API_KEY and/or ANTHROPIC_API_KEY
 python -m app
 ```
 
-Open http://127.0.0.1:8020. Set `PORT` or `HOST` in a `.env` file to change them.
+Open http://127.0.0.1:8020.
+
+AI: Gemini goes first and Claude is the fallback, the same as InterviewPrep. Set
+`AI_PROVIDER=anthropic` to put Claude first.
 
 ## Tests
 
@@ -32,13 +79,23 @@ Open http://127.0.0.1:8020. Set `PORT` or `HOST` in a `.env` file to change them
 pytest
 ```
 
+The tests use a fake converter and make no AI calls.
+
 ## Layout
 
 ```
 app/
-  main.py     FastAPI app: /api routes and the page at /
-  config.py   settings from .env
-static/
-  index.html  the web page
+  main.py               FastAPI app: /api routes and the page at /
+  config.py             settings from .env
+  models.py             recipe format
+  services/
+    library.py          watches the recipes folder, keeps converted recipes in sync
+    converter.py        the AI prompt that turns a file into recipes
+    reader.py           reads text / PDF / image files for the AI
+    ai.py               Gemini first, Claude as fallback
+    gemini.py, claude.py
+recipes/                your recipe files (input)
+data/                   converted recipes (generated, not in git)
+static/index.html       the web page
 tests/
 ```

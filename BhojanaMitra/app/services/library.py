@@ -1,0 +1,223 @@
+"""The recipe library: watches the recipes folder and keeps the converted recipes in sync with it.
+
+  recipes/                 you drop recipe files here (sub-folders are fine)
+  data/files.json          which files were processed, their fingerprint and result
+  data/recipes/<id>.json   one converted recipe per file
+
+On every scan:
+  - a new file is converted by AI,
+  - a changed file is converted again (its old recipes are replaced),
+  - a deleted file's recipes are removed,
+  - an unchanged file is skipped (no AI cost).
+Without an AI key, files simply wait and are converted once a key is added.
+A file that failed is not retried on its own (to avoid paying for the same failure every few
+seconds); it is retried when it changes or when you press "Check folder now".
+"""
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import json
+import logging
+import re
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Awaitable, Callable
+
+from app.models import FileRecord, Recipe, RecipeDraft
+from app.services.ai import ai_available
+from app.services.converter import convert_file
+from app.services.errors import AIError
+from app.services.reader import UnsupportedFile, is_supported
+
+log = logging.getLogger(__name__)
+
+Converter = Callable[[Path], Awaitable[tuple[list[RecipeDraft], str]]]
+SETTLE_SECONDS = 2.0      # a file modified this recently may still be copying; pick it up next scan
+IGNORED_PREFIXES = (".", "~$", "~")   # hidden files, Office lock files, editor temp files
+
+
+def now_iso() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def slugify(text: str) -> str:
+    slug = re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")
+    return slug[:60].strip("-") or "recipe"
+
+
+def _sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _write_json(path: Path, data) -> None:
+    """Write via a temp file so a crash never leaves half a file behind."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temp = path.with_suffix(path.suffix + ".tmp")
+    temp.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
+    temp.replace(path)
+
+
+class RecipeLibrary:
+    def __init__(self, recipes_dir: Path, data_dir: Path, converter: Converter = convert_file,
+                 ai_ready: Callable[[], bool] = ai_available):
+        self.recipes_dir = recipes_dir
+        self.recipes_out = data_dir / "recipes"
+        self.manifest_path = data_dir / "files.json"
+        self.converter = converter
+        self.ai_ready = ai_ready
+        self.waiting: list[str] = []           # files waiting for an AI key to be set up
+        self.recipes_dir.mkdir(parents=True, exist_ok=True)
+        self.recipes_out.mkdir(parents=True, exist_ok=True)
+        self._lock = asyncio.Lock()
+        self.working_on: str | None = None     # file being converted right now (shown in the UI)
+        self.last_scan: str | None = None
+        self._records: dict[str, FileRecord] = self._load_manifest()
+
+    # ---------- reading ----------
+
+    def _load_manifest(self) -> dict[str, FileRecord]:
+        if not self.manifest_path.exists():
+            return {}
+        try:
+            raw = json.loads(self.manifest_path.read_text(encoding="utf-8"))
+            return {item["file"]: FileRecord.model_validate(item) for item in raw}
+        except (ValueError, KeyError) as exc:
+            log.warning("Couldn't read %s (%s); every file will be converted again", self.manifest_path, exc)
+            return {}
+
+    def _save_manifest(self) -> None:
+        records = sorted(self._records.values(), key=lambda r: r.file.lower())
+        _write_json(self.manifest_path, [r.model_dump() for r in records])
+
+    def list_recipes(self) -> list[Recipe]:
+        recipes = []
+        for path in self.recipes_out.glob("*.json"):
+            try:
+                recipes.append(Recipe.model_validate_json(path.read_text(encoding="utf-8")))
+            except ValueError as exc:
+                log.warning("Skipping unreadable recipe %s: %s", path.name, exc)
+        return sorted(recipes, key=lambda r: r.title.lower())
+
+    def get_recipe(self, recipe_id: str) -> Recipe | None:
+        if not re.fullmatch(r"[a-z0-9-]+", recipe_id):
+            return None
+        path = self.recipes_out / f"{recipe_id}.json"
+        if not path.exists():
+            return None
+        return Recipe.model_validate_json(path.read_text(encoding="utf-8"))
+
+    def file_records(self) -> list[FileRecord]:
+        return sorted(self._records.values(), key=lambda r: r.file.lower())
+
+    # ---------- scanning ----------
+
+    def _current_files(self) -> dict[str, Path]:
+        files = {}
+        for path in self.recipes_dir.rglob("*"):
+            if not path.is_file():
+                continue
+            relative = path.relative_to(self.recipes_dir)
+            if any(part.startswith(IGNORED_PREFIXES) for part in relative.parts) or path.suffix == ".tmp":
+                continue
+            files[relative.as_posix()] = path
+        return files
+
+    def _remove_recipes(self, recipe_ids: list[str]) -> None:
+        for recipe_id in recipe_ids:
+            (self.recipes_out / f"{recipe_id}.json").unlink(missing_ok=True)
+
+    def _unique_id(self, title: str, taken: set[str]) -> str:
+        base = slugify(title)
+        candidate, number = base, 2
+        while candidate in taken:
+            candidate, number = f"{base}-{number}", number + 1
+        return candidate
+
+    async def _process(self, name: str, path: Path, sha256: str) -> FileRecord:
+        old = self._records.get(name)
+        old_ids = old.recipe_ids if old else []
+        if not is_supported(path):
+            self._remove_recipes(old_ids)
+            return FileRecord(file=name, sha256=sha256, status="unsupported", processed_at=now_iso(),
+                              error=f"{path.suffix or 'This file type'} isn't supported yet")
+        self.working_on = name
+        try:
+            drafts, model = await self.converter(path)
+        except (UnsupportedFile, AIError) as exc:
+            # Keep the recipes from the last good conversion until a new one succeeds.
+            return FileRecord(file=name, sha256=sha256, status="failed", recipe_ids=old_ids,
+                              error=str(exc), processed_at=now_iso())
+        finally:
+            self.working_on = None
+
+        self._remove_recipes(old_ids)
+        if not drafts:
+            return FileRecord(file=name, sha256=sha256, status="no_recipe", processed_at=now_iso(),
+                              error="No recipe found in this file")
+        taken = {p.stem for p in self.recipes_out.glob("*.json")}
+        ids = []
+        for draft in drafts:
+            recipe_id = self._unique_id(draft.title, taken)
+            taken.add(recipe_id)
+            recipe = Recipe(**draft.model_dump(), id=recipe_id, source_file=name,
+                            converted_at=now_iso(), converted_by=model)
+            _write_json(self.recipes_out / f"{recipe_id}.json", recipe.model_dump())
+            ids.append(recipe_id)
+        log.info("Converted %s -> %s", name, ", ".join(ids))
+        return FileRecord(file=name, sha256=sha256, status="converted", recipe_ids=ids, processed_at=now_iso())
+
+    async def scan(self, retry_failed: bool = False) -> dict:
+        """Bring the converted recipes in line with the folder. Returns counts of what changed."""
+        summary = {"new": 0, "updated": 0, "removed": 0, "failed": 0, "waiting": 0}
+        async with self._lock:
+            current = self._current_files()
+            ai_ready = self.ai_ready()
+            waiting: list[str] = []
+
+            for name in [n for n in self._records if n not in current]:
+                self._remove_recipes(self._records.pop(name).recipe_ids)
+                summary["removed"] += 1
+                log.info("Removed recipes of deleted file %s", name)
+
+            for name, path in sorted(current.items()):
+                try:
+                    if time.time() - path.stat().st_mtime < SETTLE_SECONDS:
+                        continue   # still being written
+                    sha256 = await asyncio.to_thread(_sha256, path)
+                except OSError:
+                    continue       # locked or vanished mid-scan; try next time
+                old = self._records.get(name)
+                if old and old.sha256 == sha256 and not (retry_failed and old.status == "failed"):
+                    continue
+                if not ai_ready and is_supported(path):
+                    waiting.append(name)   # converted automatically once an AI key is added
+                    continue
+                record = await self._process(name, path, sha256)
+                self._records[name] = record
+                self._save_manifest()   # save after each file so progress survives a restart
+                if record.status == "failed":
+                    summary["failed"] += 1
+                else:
+                    summary["updated" if old else "new"] += 1
+
+            if summary["removed"]:
+                self._save_manifest()
+            self.waiting = waiting
+            summary["waiting"] = len(waiting)
+            self.last_scan = now_iso()
+        return summary
+
+    async def watch(self, interval_seconds: float) -> None:
+        """Scan the folder forever (runs as a background task while the app is up)."""
+        while True:
+            try:
+                await self.scan()
+            except Exception:  # never let one bad scan stop the watcher
+                log.exception("Recipe folder scan failed")
+            await asyncio.sleep(interval_seconds)
