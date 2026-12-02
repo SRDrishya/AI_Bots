@@ -32,6 +32,10 @@ This folder contains a small collection of beginner-friendly Python applications
 - A Gmail spending tracker that reads bank, UPI and merchant emails to show monthly spending by category, top merchants, and a searchable list of spendings. It emails you the month's totals on the last day of the month.
 - A FastAPI backend with a React (Vite) UI. Run it from the SpendLens folder after setting up Google OAuth; see its README for setup.
 
+### BhojanaMitra
+- A cooking companion: give it the ingredients you have and it suggests recipes, then helps you cook them. Recipe search over saved recipes (RAG), cook-along steps and kitchen timers are being added in parts; the home page and ingredient picker are in place now.
+- Run it from the BhojanaMitra folder with `python -m app`; see its README for setup.
+
 ## Getting Started
 1. Open the project folder you want to use.
 2. Install any required dependencies if needed.
