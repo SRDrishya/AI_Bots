@@ -59,16 +59,36 @@ Each converted recipe looks like this (see `app/models.py`):
 
 ## Setup
 
+The backend is FastAPI (Python) and the UI is React (Vite), the same setup as SpendLens.
+
 ```bash
 cd BhojanaMitra
 python -m venv .venv
 .venv\Scripts\activate        # Windows  (source .venv/bin/activate on macOS/Linux)
 pip install -r requirements.txt
 copy .env.example .env        # then add GEMINI_API_KEY and/or ANTHROPIC_API_KEY
+
+cd frontend
+npm install
+npm run build                 # builds the UI into frontend/dist
+cd ..
 python -m app
 ```
 
-Open http://127.0.0.1:8020.
+Open http://127.0.0.1:8020. FastAPI serves the API and the built UI on this port.
+
+### Working on the UI
+
+Run the backend (`python -m app`) and, in a second terminal:
+
+```bash
+cd frontend
+npm run dev
+```
+
+Open http://localhost:5174. Changes to the React code show up instantly, and `/api` calls are
+forwarded to the backend on :8020. Run `npm run build` again when you're done so :8020 serves the
+new version.
 
 AI: Gemini goes first and Claude is the fallback, the same as InterviewPrep. Set
 `AI_PROVIDER=anthropic` to put Claude first.
@@ -85,7 +105,7 @@ The tests use a fake converter and make no AI calls.
 
 ```
 app/
-  main.py               FastAPI app: /api routes and the page at /
+  main.py               FastAPI app: /api routes, and serves the built UI
   config.py             settings from .env
   models.py             recipe format
   services/
@@ -96,6 +116,11 @@ app/
     gemini.py, claude.py
 recipes/                your recipe files (input)
 data/                   converted recipes (generated, not in git)
-static/index.html       the web page
+frontend/               React UI (Vite)
+  src/App.jsx           page layout
+  src/components/       Header, PantryCard (ingredient picker), RecipeLibrary,
+                        RecipeCard, RecipeDetail, Roadmap
+  src/api.js            calls to the backend
+  src/styles.css        kitchen colour palette
 tests/
 ```

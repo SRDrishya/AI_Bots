@@ -12,10 +12,10 @@ import logging
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 
-from app.config import STATIC_DIR, get_settings
+from app.config import FRONTEND_DIST, get_settings
 from app.models import Recipe
 from app.services import ai
 from app.services.library import RecipeLibrary
@@ -83,9 +83,24 @@ async def scan_now(request: Request) -> dict:
     return await _library(request).scan(retry_failed=True)
 
 
-@app.get("/", include_in_schema=False)
-def index() -> FileResponse:
-    return FileResponse(STATIC_DIR / "index.html")
+# ---------- the React UI (frontend/, built into frontend/dist) ----------
+NOT_BUILT_PAGE = """<!doctype html><meta charset="utf-8"><title>BhojanaMitra</title>
+<body style="font-family:system-ui;background:#fff6e9;color:#3b2416;padding:40px;line-height:1.6">
+<h1 style="color:#c8442b">BhojanaMitra</h1>
+<p>The API is running, but the web UI hasn't been built yet. Either:</p>
+<ul><li>build it once: <code>cd frontend &amp;&amp; npm install &amp;&amp; npm run build</code>, then reload this page, or</li>
+<li>while developing: <code>cd frontend &amp;&amp; npm run dev</code> and open <a href="http://localhost:5174">localhost:5174</a></li></ul>
+</body>"""
+
+if (FRONTEND_DIST / "assets").is_dir():
+    app.mount("/assets", StaticFiles(directory=FRONTEND_DIST / "assets"), name="assets")
 
 
-app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
+@app.get("/{path:path}", include_in_schema=False)
+def spa(path: str):
+    if path.startswith("api/"):
+        raise HTTPException(404)
+    index = FRONTEND_DIST / "index.html"
+    if not index.exists():
+        return HTMLResponse(NOT_BUILT_PAGE)
+    return FileResponse(index)

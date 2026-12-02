@@ -7,7 +7,7 @@ from pathlib import Path
 from dotenv import load_dotenv
 
 BASE_DIR = Path(__file__).resolve().parent.parent
-STATIC_DIR = BASE_DIR / "static"
+FRONTEND_DIST = BASE_DIR / "frontend" / "dist"   # built React UI (npm run build)
 load_dotenv(dotenv_path=BASE_DIR / ".env", override=False)
 
 # Same model setup as InterviewPrep / JobSearchAgent: Gemini first, Claude as fallback.

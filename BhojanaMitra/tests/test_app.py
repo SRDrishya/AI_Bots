@@ -19,9 +19,14 @@ def test_health(client):
 
 
 def test_home_page(client):
+    # Serves the built React app, or a "build the UI" help page when it isn't built yet.
     response = client.get("/")
     assert response.status_code == 200
     assert "BhojanaMitra" in response.text
+
+
+def test_unknown_api_route_is_404_not_the_page(client):
+    assert client.get("/api/nothing").status_code == 404
 
 
 def test_empty_library(client):

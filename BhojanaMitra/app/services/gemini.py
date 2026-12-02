@@ -18,6 +18,7 @@ log = logging.getLogger(__name__)
 
 T = TypeVar("T", bound=BaseModel)
 TIMEOUT = 180.0
+RETRY_PAUSE = 4.0   # seconds before the second try on the main model
 
 
 @lru_cache(maxsize=4)
@@ -53,7 +54,12 @@ async def extract_json(*, api_key: str, models: list[str], source: SourceContent
     config = types.GenerateContentConfig(response_mime_type="application/json", response_schema=schema,
                                          temperature=0.1)
     last_error = "Gemini failed"
-    for model in models:
+    # The main model gets a second try after a short pause before falling back: an overloaded
+    # main model is usually back within seconds and reads recipes better than the lite fallback.
+    attempts = [models[0], models[0], *models[1:]] if models else []
+    for number, model in enumerate(attempts):
+        if number == 1:
+            await asyncio.sleep(RETRY_PAUSE)
         try:
             response = await asyncio.wait_for(
                 _client(api_key).aio.models.generate_content(model=model, contents=contents, config=config),

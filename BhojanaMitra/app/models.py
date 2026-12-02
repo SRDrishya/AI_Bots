@@ -68,3 +68,4 @@ class FileRecord(BaseModel):
     recipe_ids: list[str] = []
     error: str | None = None
     processed_at: str
+    converter_version: int = 1   # files read by an older converter are converted again

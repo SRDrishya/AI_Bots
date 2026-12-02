@@ -27,7 +27,7 @@ from typing import Awaitable, Callable
 
 from app.models import FileRecord, Recipe, RecipeDraft
 from app.services.ai import ai_available
-from app.services.converter import convert_file
+from app.services.converter import CONVERTER_VERSION, convert_file
 from app.services.errors import AIError
 from app.services.reader import UnsupportedFile, is_supported
 
@@ -65,12 +65,13 @@ def _write_json(path: Path, data) -> None:
 
 class RecipeLibrary:
     def __init__(self, recipes_dir: Path, data_dir: Path, converter: Converter = convert_file,
-                 ai_ready: Callable[[], bool] = ai_available):
+                 ai_ready: Callable[[], bool] = ai_available, converter_version: int = CONVERTER_VERSION):
         self.recipes_dir = recipes_dir
         self.recipes_out = data_dir / "recipes"
         self.manifest_path = data_dir / "files.json"
         self.converter = converter
         self.ai_ready = ai_ready
+        self.converter_version = converter_version
         self.waiting: list[str] = []           # files waiting for an AI key to be set up
         self.recipes_dir.mkdir(parents=True, exist_ok=True)
         self.recipes_out.mkdir(parents=True, exist_ok=True)
@@ -193,12 +194,15 @@ class RecipeLibrary:
                 except OSError:
                     continue       # locked or vanished mid-scan; try next time
                 old = self._records.get(name)
-                if old and old.sha256 == sha256 and not (retry_failed and old.status == "failed"):
+                up_to_date = (old and old.sha256 == sha256
+                              and (old.converter_version == self.converter_version or old.status == "unsupported"))
+                if up_to_date and not (retry_failed and old.status == "failed"):
                     continue
                 if not ai_ready and is_supported(path):
                     waiting.append(name)   # converted automatically once an AI key is added
                     continue
                 record = await self._process(name, path, sha256)
+                record.converter_version = self.converter_version
                 self._records[name] = record
                 self._save_manifest()   # save after each file so progress survives a restart
                 if record.status == "failed":

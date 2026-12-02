@@ -146,6 +146,17 @@ def test_files_wait_until_ai_is_set_up(tmp_path):
     assert library.waiting == []
 
 
+def test_improved_converter_reconverts_existing_files(tmp_path):
+    converter = FakeConverter()
+    folder, data = tmp_path / "recipes", tmp_path / "data"
+    write(folder / "rice.txt", "Tomato Rice")
+    scan(RecipeLibrary(folder, data, converter=converter, ai_ready=lambda: True, converter_version=1))
+    scan(RecipeLibrary(folder, data, converter=converter, ai_ready=lambda: True, converter_version=1))
+    assert converter.calls == ["rice.txt"]
+    scan(RecipeLibrary(folder, data, converter=converter, ai_ready=lambda: True, converter_version=2))
+    assert converter.calls == ["rice.txt", "rice.txt"]
+
+
 def test_slugify():
     assert slugify("Paneer Butter Masala!") == "paneer-butter-masala"
     assert slugify("???") == "recipe"
