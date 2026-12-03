@@ -323,3 +323,12 @@ nav a.active { background: rgba(255, 253, 248, 0.22); opacity: 1; text-decoratio
 .page-head .intro { margin-top: 8px; }
 .page-link { text-align: center; margin: 22px 0 0; color: var(--clove-soft); }
 .page-link a, .notice a { color: var(--chilli); font-weight: 600; text-underline-offset: 3px; }
+
+/* Total time badge */
+.time-badge {
+  display: inline-block; margin: 2px 0 6px; padding: 3px 11px; border-radius: 999px;
+  font-size: 0.85rem; font-weight: 700; cursor: help;
+  background: #fff4d6; color: var(--cinnamon); border: 1px solid var(--turmeric);
+}
+.time-badge.steps { border-style: dashed; }
+.time-badge.large { margin: 8px 0 2px; font-size: 1rem; background: rgba(255, 253, 248, 0.92); color: var(--chilli-dark); border-color: transparent; }

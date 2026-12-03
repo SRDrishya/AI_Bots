@@ -19,6 +19,25 @@ export function uploadMessage(item) {
   return (UPLOAD_MESSAGES[key] ?? UPLOAD_MESSAGES.read_failed)(item)
 }
 
+/** 75 -> "1 h 15 min", 45 -> "45 min" */
+export function formatMinutes(minutes) {
+  if (minutes < 60) return `${minutes} min`
+  const hours = Math.floor(minutes / 60)
+  const rest = minutes % 60
+  return rest ? `${hours} h ${rest} min` : `${hours} h`
+}
+
+export const TIME_MESSAGES = {
+  // "stated": the recipe gives its total time. "steps": added up from the step times (at least this long).
+  label: (minutes, source) => (source === 'steps' ? `${formatMinutes(minutes)}+` : formatMinutes(minutes)),
+  tooltip: {
+    stated: 'Total time given in the recipe',
+    steps: 'Added up from the step times. Steps without a time (like chopping) aren’t counted, so allow a little longer.',
+  },
+  screenReader: (minutes, source) =>
+    source === 'steps' ? `At least ${formatMinutes(minutes)}` : `Takes ${formatMinutes(minutes)}`,
+}
+
 export const LOAD_RECIPES_FAILED = "Couldn't load your recipes. Please refresh the page."
 
 const quoted = (terms) => terms.map((t) => `“${t}”`).join(', ')

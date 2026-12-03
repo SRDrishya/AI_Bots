@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, computed_field
 
 Diet = Literal["veg", "egg", "non-veg", "vegan"]
 
@@ -50,9 +50,36 @@ class ExtractedRecipes(BaseModel):
     recipes: list[RecipeDraft]
 
 
+TimeSource = Literal["stated", "steps"]
+
+
+def recipe_time(recipe: RecipeDraft) -> tuple[int | None, TimeSource | None]:
+    """Total time in minutes and where it comes from:
+      stated  the recipe gives its total time
+      steps   added up from the step timers; steps without a time aren't counted,
+              so it's the least the recipe takes ("21+ min")
+    (None, None) when the recipe has neither."""
+    if recipe.total_minutes:
+        return recipe.total_minutes, "stated"
+    from_steps = sum(step.timer_minutes or 0 for step in recipe.steps)
+    if from_steps:
+        return max(1, round(from_steps)), "steps"
+    return None, None
+
+
 class PublicRecipe(RecipeDraft):
     """What the API returns: the recipe without internal details (source file, AI model)."""
     id: str
+
+    @computed_field
+    @property
+    def time_minutes(self) -> int | None:
+        return recipe_time(self)[0]
+
+    @computed_field
+    @property
+    def time_source(self) -> TimeSource | None:
+        return recipe_time(self)[1]
 
 
 class Recipe(RecipeDraft):

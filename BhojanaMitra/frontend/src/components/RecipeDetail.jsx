@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react'
 import { DIET_LABEL, recipeMeta } from './recipeText.js'
+import TimeBadge from './TimeBadge.jsx'
 
 /** `have` (optional, from a search): ingredient names you already have; they get a tick. */
 export default function RecipeDetail({ recipe, have = null, onClose }) {
@@ -24,6 +25,7 @@ export default function RecipeDetail({ recipe, have = null, onClose }) {
       <div className="detail-head">
         <button className="close-btn" aria-label="Close" onClick={onClose}>×</button>
         <h2 id="detailTitle">{recipe.title}</h2>
+        <TimeBadge recipe={recipe} large />
         <p>{recipe.description ? `${recipe.description} — ${meta}` : meta}</p>
         <div className="tags">{recipe.tags.map((tag) => <span key={tag}>{tag}</span>)}</div>
       </div>

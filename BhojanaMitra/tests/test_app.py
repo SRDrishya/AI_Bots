@@ -101,6 +101,7 @@ def test_recipes_hide_internal_details(client):
     assert recipe["title"] == "Tomato Rice"
     for internal in ("source_file", "converted_by", "converted_at"):
         assert internal not in recipe
+    assert (recipe["time_minutes"], recipe["time_source"]) == (10, "steps")   # one 10-minute step
     assert "source_file" not in client.get("/api/recipes/tomato-rice").json()
 
 

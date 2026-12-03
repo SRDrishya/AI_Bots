@@ -91,6 +91,11 @@ Each converted recipe looks like this (see `app/models.py`):
 
 `timer_minutes` is set only when the recipe states a time. Kitchen timers will use it later.
 
+Every recipe shows a total-time badge (`time_minutes` and `time_source` in the API, worked out in
+`recipe_time()` in `app/models.py`): **⏱ 45 min** when the recipe states its total time, or
+**⏱ 21 min+** when it is added up from the step times. The "+" means "at least": steps without a
+time (chopping, beating eggs) aren't counted. A recipe with no times at all shows no badge.
+
 ## Setup
 
 The backend is FastAPI (Python) and the UI is React (Vite), the same setup as SpendLens.
