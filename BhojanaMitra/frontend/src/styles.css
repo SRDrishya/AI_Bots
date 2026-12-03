@@ -332,3 +332,12 @@ nav a.active { background: rgba(255, 253, 248, 0.22); opacity: 1; text-decoratio
 }
 .time-badge.steps { border-style: dashed; }
 .time-badge.large { margin: 8px 0 2px; font-size: 1rem; background: rgba(255, 253, 248, 0.92); color: var(--chilli-dark); border-color: transparent; }
+
+/* Live date and time on the home page */
+.live-clock {
+  display: inline-flex; flex-wrap: wrap; justify-content: center; gap: 6px 18px;
+  margin-top: 16px; padding: 8px 20px; border-radius: 999px;
+  background: var(--paper); border: 1px solid var(--border); box-shadow: var(--shadow);
+  color: var(--cinnamon); font-weight: 600;
+}
+.clock-time { font-variant-numeric: tabular-nums; color: var(--chilli); min-width: 8.5ch; }

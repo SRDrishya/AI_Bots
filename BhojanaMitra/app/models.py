@@ -10,9 +10,10 @@ structured output.
 """
 from __future__ import annotations
 
+import re
 from typing import Literal
 
-from pydantic import BaseModel, Field, computed_field
+from pydantic import BaseModel, Field, computed_field, field_validator
 
 Diet = Literal["veg", "egg", "non-veg", "vegan"]
 
@@ -32,17 +33,37 @@ class Step(BaseModel):
                     "null if no duration is written")
 
 
+_WORD = re.compile(r"[^\W\d_][^\s\-()/]*")   # a word: starts with a letter, ends at space, -, (, ), /
+
+
+def title_case(text: str) -> str:
+    """'tomato rice' -> 'Tomato Rice', 'lemon rice (chitranna)' -> 'Lemon Rice (Chitranna)',
+    'one-pot dal' -> 'One-Pot Dal'. Words that already have capitals ('BBQ') are left alone."""
+    def capitalise(match: re.Match) -> str:
+        word = match.group()
+        return word[0].upper() + word[1:] if word.islower() else word
+
+    return _WORD.sub(capitalise, " ".join(text.split()))
+
+
 class RecipeDraft(BaseModel):
-    title: str
+    title: str = Field(description="Dish name in Title Case, e.g. 'Tomato Rice'")
     description: str | None = Field(description="One-line description, only from the source; null if none")
     cuisine: str | None = Field(description="e.g. 'South Indian', 'Punjabi'; null if unclear")
     diet: Diet | None = Field(description="From the ingredients: veg, egg, non-veg or vegan; null if unclear")
     tags: list[str] = Field(description="Short lowercase tags such as 'breakfast', 'one-pot', 'curry'")
     servings: int | None
-    total_minutes: int | None = Field(description="Total time if written or clearly summed from step times")
+    total_minutes: int | None = Field(description="Total time only if the source states it; null otherwise")
     ingredients: list[Ingredient]
     steps: list[Step]
     notes: str | None = Field(description="Tips, variations or serving suggestions from the source")
+
+    # Every title is shown in Title Case, whatever the AI wrote. Applied whenever a recipe is
+    # created or loaded, so recipes saved before this rule are fixed too.
+    @field_validator("title")
+    @classmethod
+    def _title_case(cls, value: str) -> str:
+        return title_case(value)
 
 
 class ExtractedRecipes(BaseModel):
