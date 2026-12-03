@@ -1,8 +1,11 @@
-"""FastAPI app: JSON API under /api plus the single-page UI at /.
+"""FastAPI app: JSON API under /api plus the React UI at /.
 
 The assistant grows in parts (recipe library, recipe search with RAG, cook-along, kitchen timers).
 Each part has its own module under app/services and its own /api routes; recipe search is one
 part of the app, not the whole app.
+
+Everyone signs in (Firebase: Google or mobile OTP). A person sees the shared library plus their own
+private recipes; when uploading they choose to share with everyone or keep it to themselves.
 """
 from __future__ import annotations
 
@@ -11,50 +14,85 @@ import contextlib
 import logging
 import uuid
 from contextlib import asynccontextmanager
+from dataclasses import dataclass
 from pathlib import Path
 
-from fastapi import FastAPI, File, HTTPException, Query, Request, UploadFile
+from fastapi import Depends, FastAPI, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.responses import FileResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 
-from app.config import FRONTEND_DIST, get_settings
-from app.models import PublicRecipe
-from app.services.library import RecipeLibrary
+from app.config import FRONTEND_DIST, Settings, get_settings
+from app.models import PublicRecipe, Recipe
+from app.services.auth import Authenticator, AuthError, User, firebase_verifier
+from app.services.libraries import Libraries, Space
 from app.services.reader import MAX_UPLOAD_BYTES, SIZE_LIMITS_MB, UnsupportedFile
-from app.services.recipe_index import RecipeIndex
+from app.services.recipe_index import local_embedder
 from app.services.search import search
 
 log = logging.getLogger(__name__)
 
 
+# Built at startup; tests replace these two to use fakes (no Firebase, no AI, no model download).
+def make_authenticator(settings: Settings) -> Authenticator:
+    return Authenticator(firebase_verifier(settings.firebase_project_id) if settings.firebase_project_id else None)
+
+
+def make_libraries(settings: Settings) -> Libraries:
+    return Libraries(settings.recipes_dir, settings.data_dir, local_embedder(settings.data_dir / "models"))
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     settings = get_settings()
-    library = RecipeLibrary(settings.recipes_dir, settings.data_dir)
-    app.state.library = library
+    app.state.auth = make_authenticator(settings)
+    if not app.state.auth.configured:
+        log.warning("FIREBASE_PROJECT_ID is not set: nobody can sign in. See the README (Sign-in setup).")
+    libraries = make_libraries(settings)
+    app.state.libraries = libraries
     app.state.uploads = {}
     app.state.tasks = set()
-    app.state.index = RecipeIndex(settings.data_dir)
-    # Load the search model and embed any new recipes in the background, so the first search is quick.
-    warm_up = asyncio.create_task(asyncio.to_thread(app.state.index.sync, library.list_recipes()))
-    app.state.tasks.add(warm_up)
-    warm_up.add_done_callback(app.state.tasks.discard)
-    # Files can still be added straight into the recipes folder on the server; the watcher picks them up.
-    watcher = asyncio.create_task(library.watch(settings.scan_seconds))
+    # Load the search model and index the shared recipes in the background, so the first search is quick.
+    shared = libraries.shared
+    _keep(app, asyncio.create_task(asyncio.to_thread(shared.index.sync, shared.library.list_recipes())))
+    # Files can still be added straight into the recipes folders on the server; the watcher picks them up.
+    watcher = asyncio.create_task(libraries.watch(settings.scan_seconds))
     log.info("Watching %s for recipe files (every %ss)", settings.recipes_dir, settings.scan_seconds)
     yield
     watcher.cancel()
-    for task in app.state.tasks:
+    for task in list(app.state.tasks):
         task.cancel()
     with contextlib.suppress(asyncio.CancelledError):
         await watcher
 
 
+def _keep(app: FastAPI, task: asyncio.Task) -> None:
+    app.state.tasks.add(task)   # keep a reference until it finishes
+    task.add_done_callback(app.state.tasks.discard)
+
+
 app = FastAPI(title="BhojanaMitra", lifespan=lifespan)
 
 
-def _library(request: Request) -> RecipeLibrary:
-    return request.app.state.library
+# ---------- sign-in ----------
+# Errors carry a reason code; the React app decides what to say.
+
+def current_user(request: Request) -> User:
+    authenticator: Authenticator = request.app.state.auth
+    if not authenticator.configured:
+        raise HTTPException(503, {"reason": "sign_in_unavailable"})
+    header = request.headers.get("Authorization", "")
+    token = header.removeprefix("Bearer ").strip() if header.startswith("Bearer ") else ""
+    if not token:
+        raise HTTPException(401, {"reason": "not_signed_in"})
+    try:
+        return authenticator.user_for(token)
+    except AuthError as exc:
+        log.info("Rejected sign-in token: %s", exc)
+        raise HTTPException(401, {"reason": "not_signed_in"}) from exc
+
+
+def _libraries(request: Request) -> Libraries:
+    return request.app.state.libraries
 
 
 @app.get("/api/health")
@@ -62,18 +100,41 @@ def health() -> dict:
     return {"status": "ok", "app": "BhojanaMitra"}
 
 
-# Recipes are returned without internal details (source file, AI model): see PublicRecipe.
-@app.get("/api/recipes", response_model=list[PublicRecipe])
-def list_recipes(request: Request):
-    return _library(request).list_recipes()
+@app.get("/api/me")
+def me(user: User = Depends(current_user)) -> dict:
+    return {"name": user.name, "email": user.email, "phone": user.phone}
 
 
-@app.get("/api/recipes/{recipe_id}", response_model=PublicRecipe)
-def get_recipe(recipe_id: str, request: Request):
-    recipe = _library(request).get_recipe(recipe_id)
-    if recipe is None:
-        raise HTTPException(404, "Recipe not found")
-    return recipe
+# ---------- recipes ----------
+# Recipes are returned without internal details (source file, AI model, who uploaded what), plus:
+#   library: "shared" (everyone sees it) or "mine" (only you)
+#   added_by_me: whether you added it (for shared recipes, whether you shared it)
+
+def _library_name(space: Space) -> str:
+    return "shared" if space.is_shared else "mine"
+
+
+def _public(recipe: Recipe, space: Space, user: User) -> dict:
+    data = PublicRecipe.model_validate(recipe, from_attributes=True).model_dump()
+    added_by_me = (not space.is_shared) or space.library.uploaded_by(recipe.source_file) == user.uid
+    return data | {"library": _library_name(space), "added_by_me": added_by_me}
+
+
+@app.get("/api/recipes")
+def list_recipes(request: Request, user: User = Depends(current_user)) -> list[dict]:
+    recipes = [_public(r, space, user) for space in _libraries(request).visible_to(user.uid)
+               for r in space.library.list_recipes()]
+    return sorted(recipes, key=lambda r: r["title"].lower())
+
+
+@app.get("/api/recipes/{library}/{recipe_id}")
+def get_recipe(library: str, recipe_id: str, request: Request, user: User = Depends(current_user)) -> dict:
+    for space in _libraries(request).visible_to(user.uid):
+        if _library_name(space) == library:
+            recipe = space.library.get_recipe(recipe_id)
+            if recipe:
+                return _public(recipe, space, user)
+    raise HTTPException(404, {"reason": "not_found"})
 
 
 # ---------- search ----------
@@ -82,59 +143,78 @@ MAX_SEARCH_TERMS = 30
 
 
 @app.get("/api/search")
-def search_recipes(request: Request, terms: list[str] = Query(default=[])) -> dict:
-    """One search box: a dish name, your ingredients, or an idea. ?terms=tomato rice  or
-    ?terms=tomato&terms=onion. Returns {mode: dish|ingredients|similar|none, results: [...]};
-    each result: {recipe, matched, have, missing, checked, can_make}."""
+def search_recipes(request: Request, terms: list[str] = Query(default=[]),
+                   user: User = Depends(current_user)) -> dict:
+    """One search box over the shared library and your own recipes: a dish name, your ingredients,
+    or an idea. ?terms=tomato rice  or ?terms=tomato&terms=onion.
+    Returns {mode: dish|ingredients|similar|none, results: [{recipe, matched, have, missing, checked, can_make}]}."""
     terms = [t[:80] for t in terms[:MAX_SEARCH_TERMS]]
-    recipes = _library(request).list_recipes()
-    index: RecipeIndex = request.app.state.index
-    outcome = search(recipes, terms, similarity=lambda query: index.similarities(query, recipes))
-    return {
-        "mode": outcome.mode,
-        "results": [
-            {"recipe": PublicRecipe.model_validate(r.recipe, from_attributes=True).model_dump(),
-             "matched": r.matched_terms, "have": r.have, "missing": r.missing, "checked": r.checked,
-             "can_make": r.can_make}
-            for r in outcome.results
-        ],
-    }
+    spaces = _libraries(request).visible_to(user.uid)
+    # The same id can exist in both libraries, so search works on "<library>:<id>" keys.
+    keyed: dict[str, tuple[Space, Recipe]] = {}
+    for space in spaces:
+        for recipe in space.library.list_recipes():
+            keyed[f"{space.key}:{recipe.id}"] = (space, recipe)
+    candidates = [recipe.model_copy(update={"id": key}) for key, (_, recipe) in keyed.items()]
+
+    def similarity(query: str) -> dict[str, float]:
+        scores = {}
+        for space in spaces:
+            recipes = space.library.list_recipes()
+            for recipe_id, score in space.index.similarities(query, recipes).items():
+                scores[f"{space.key}:{recipe_id}"] = score
+        return scores
+
+    outcome = search(candidates, terms, similarity=similarity)
+    results = []
+    for r in outcome.results:
+        space, recipe = keyed[r.recipe.id]
+        results.append({"recipe": _public(recipe, space, user), "matched": r.matched_terms, "have": r.have,
+                        "missing": r.missing, "checked": r.checked, "can_make": r.can_make})
+    return {"mode": outcome.mode, "results": results}
 
 
 # ---------- uploads ----------
 # The API returns status and reason codes only; the React UI decides what to say. Where files are
 # stored, which AI read them and raw AI errors stay on the server (they're in the log).
 #
-# Upload view: {id, status, reason, limit_mb, recipes}
+# Upload view: {id, status, reason, limit_mb, recipes, library}
 #   status: reading | added | no_recipe | failed | rejected
 #   reason (failed/rejected): read_failed | unsupported_type | empty | too_big (+ limit_mb) | too_many_files
 
 MAX_FILES_PER_UPLOAD = 20
+VISIBILITIES = ("private", "shared")
+
+
+@dataclass
+class UploadRecord:
+    space: Space
+    name: str          # file name inside that library's folder
+    uid: str           # who uploaded it; only they can see its progress
 
 
 @app.get("/api/uploads/rules")
 def upload_rules() -> dict:
     """What the UI may upload, so it can check files before sending them."""
-    return {"types": SIZE_LIMITS_MB, "max_files": MAX_FILES_PER_UPLOAD}
+    return {"types": SIZE_LIMITS_MB, "max_files": MAX_FILES_PER_UPLOAD, "visibility": list(VISIBILITIES)}
 
 
-def _uploads(request: Request) -> dict[str, str]:
-    return request.app.state.uploads   # upload id -> file name in the recipes folder
+def _upload(request: Request, upload_id: str, user: User) -> UploadRecord:
+    record = request.app.state.uploads.get(upload_id)
+    if record is None or record.uid != user.uid:
+        raise HTTPException(404, {"reason": "not_found"})
+    return record
 
 
-def _start_conversion(request: Request, name: str, retry: bool = False) -> None:
-    task = asyncio.create_task(_library(request).convert_now(name, retry_failed=retry))
-    request.app.state.tasks.add(task)               # keep a reference until it finishes
-    task.add_done_callback(request.app.state.tasks.discard)
+def _start_conversion(request: Request, upload: UploadRecord, retry: bool = False) -> None:
+    _keep(request.app, asyncio.create_task(upload.space.library.convert_now(upload.name, retry_failed=retry)))
 
 
-def _upload_view(request: Request, upload_id: str) -> dict:
-    name = _uploads(request).get(upload_id)
-    if name is None:
-        raise HTTPException(404, "Upload not found")
-    library = _library(request)
-    state, record = library.file_state(name)
-    view = {"id": upload_id, "status": state, "reason": None, "limit_mb": None, "recipes": []}
+def _upload_view(upload_id: str, upload: UploadRecord) -> dict:
+    library = upload.space.library
+    state, record = library.file_state(upload.name)
+    view = {"id": upload_id, "status": state, "reason": None, "limit_mb": None, "recipes": [],
+            "library": _library_name(upload.space)}
     if state == "converted":
         view["status"] = "added"
         recipes = (library.get_recipe(rid) for rid in record.recipe_ids)
@@ -151,40 +231,44 @@ def _rejected(file_name: str, reason: str, limit_mb: int | None = None) -> dict:
 
 
 @app.post("/api/uploads")
-async def upload_recipes(request: Request, files: list[UploadFile] = File(...)) -> list[dict]:
-    """Save uploaded recipe files and start reading them. Each file gets its own result."""
+async def upload_recipes(request: Request, files: list[UploadFile] = File(...),
+                         visibility: str = Form("private"), user: User = Depends(current_user)) -> list[dict]:
+    """Save uploaded recipe files and start reading them. visibility: "private" (only you) or
+    "shared" (everyone). Each file gets its own result."""
+    if visibility not in VISIBILITIES:
+        raise HTTPException(400, {"reason": "bad_visibility"})
     if len(files) > MAX_FILES_PER_UPLOAD:
         raise HTTPException(400, {"reason": "too_many_files", "max_files": MAX_FILES_PER_UPLOAD})
-    library = _library(request)
+    space = _libraries(request).for_upload(user.uid, visibility)
     results = []
-    for upload in files:
-        file_name = Path(upload.filename or "recipe").name
-        data = await upload.read(MAX_UPLOAD_BYTES + 1)
+    for file in files:
+        file_name = Path(file.filename or "recipe").name
+        data = await file.read(MAX_UPLOAD_BYTES + 1)
         try:
-            name = library.save_upload(file_name, data)
+            name = space.library.save_upload(file_name, data, uploaded_by=user.uid)
         except UnsupportedFile as exc:
             results.append(_rejected(file_name, exc.reason, exc.limit_mb))
             continue
         upload_id = uuid.uuid4().hex
-        _uploads(request)[upload_id] = name
-        _start_conversion(request, name)
-        results.append({**_upload_view(request, upload_id), "file_name": file_name})
+        upload = UploadRecord(space, name, user.uid)
+        request.app.state.uploads[upload_id] = upload
+        _start_conversion(request, upload)
+        results.append({**_upload_view(upload_id, upload), "file_name": file_name})
     return results
 
 
 @app.get("/api/uploads/{upload_id}")
-def upload_status(upload_id: str, request: Request) -> dict:
-    return _upload_view(request, upload_id)
+def upload_status(upload_id: str, request: Request, user: User = Depends(current_user)) -> dict:
+    return _upload_view(upload_id, _upload(request, upload_id, user))
 
 
 @app.post("/api/uploads/{upload_id}/retry")
-async def retry_upload(upload_id: str, request: Request) -> dict:   # async: it starts a task on the event loop
-    name = _uploads(request).get(upload_id)
-    if name is None:
-        raise HTTPException(404, "Upload not found")
-    _library(request).pending.add(name)   # shows as "reading" straight away
-    _start_conversion(request, name, retry=True)
-    return _upload_view(request, upload_id)
+async def retry_upload(upload_id: str, request: Request,   # async: it starts a task on the event loop
+                       user: User = Depends(current_user)) -> dict:
+    upload = _upload(request, upload_id, user)
+    upload.space.library.pending.add(upload.name)   # shows as "reading" straight away
+    _start_conversion(request, upload, retry=True)
+    return _upload_view(upload_id, upload)
 
 
 # ---------- the React UI (frontend/, built into frontend/dist) ----------

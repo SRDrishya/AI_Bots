@@ -3,7 +3,10 @@
 export const UPLOAD_MESSAGES = {
   uploading: () => 'Uploading…',
   reading: () => 'Reading the recipe…',
-  added: ({ recipes }) => `Added ${recipes.map((r) => r.title).join(', ')}`,
+  added: ({ recipes, library }) => {
+    const names = recipes.map((r) => r.title).join(', ')
+    return library === 'shared' ? `Shared with everyone: ${names}` : `Added to your recipes: ${names}`
+  },
   no_recipe: () => "We couldn't find a recipe in this file.",
   read_failed: () => "We couldn't read this recipe right now. Please try again in a little while.",
   unsupported_type: () => "This file type isn't supported. Upload a text file (.txt, .md), a PDF, or a photo (.jpg, .png, .webp).",
@@ -36,6 +39,61 @@ export const TIME_MESSAGES = {
   },
   screenReader: (minutes, source) =>
     source === 'steps' ? `At least ${formatMinutes(minutes)}` : `Takes ${formatMinutes(minutes)}`,
+}
+
+export const LOGIN_MESSAGES = {
+  title: 'Sign in to BhojanaMitra',
+  intro: 'Sign in to search recipes and keep your own. Use your mobile number or your Google account.',
+  google: 'Continue with Google',
+  or: 'or use your mobile number',
+  phoneLabel: 'Mobile number',
+  sendCode: 'Send code',
+  sending: 'Sending…',
+  codeLabel: (phone) => `Enter the 6-digit code sent to ${phone}`,
+  verify: 'Verify and sign in',
+  verifying: 'Checking…',
+  changeNumber: 'Use a different number',
+  resend: 'Send a new code',
+  unavailable: 'Sign-in isn’t available right now. Please try again later.',
+  // Firebase error codes -> what the person reads.
+  errors: {
+    'auth/invalid-phone-number': 'That mobile number doesn’t look right. Check it and try again.',
+    'auth/missing-phone-number': 'Enter your mobile number first.',
+    'auth/invalid-verification-code': 'That code isn’t right. Check the SMS and try again.',
+    'auth/missing-verification-code': 'Enter the 6-digit code from the SMS.',
+    'auth/code-expired': 'That code has expired. Send a new one.',
+    'auth/too-many-requests': 'Too many tries. Please wait a few minutes and try again.',
+    'auth/quota-exceeded': 'We can’t send more codes right now. Please try Google, or try again later.',
+    'auth/captcha-check-failed': 'We couldn’t check that you’re not a robot. Please try again.',
+    'auth/popup-closed-by-user': 'The Google window was closed before signing in.',
+    'auth/cancelled-popup-request': 'The Google window was closed before signing in.',
+    'auth/popup-blocked': 'Your browser blocked the Google window. Allow pop-ups for this site and try again.',
+    'auth/network-request-failed': 'Couldn’t connect. Check your internet and try again.',
+    'auth/unauthorized-domain': 'Sign-in isn’t available on this address yet.',
+    'auth/operation-not-allowed': 'This way of signing in isn’t switched on yet.',
+  },
+  fallback: 'Sign-in didn’t work. Please try again.',
+}
+
+export const loginError = (error) => LOGIN_MESSAGES.errors[error?.code] ?? LOGIN_MESSAGES.fallback
+
+export const ACCOUNT_MESSAGES = { signOut: 'Sign out' }
+
+export const UPLOAD_CHOICE = {
+  question: (count) => `Who should see ${count === 1 ? 'this recipe' : 'these recipes'}?`,
+  private: 'Only me',
+  privateHint: 'Kept in your own recipes',
+  shared: 'Share with everyone',
+  sharedHint: 'Added to the shared library for all users',
+  cancel: 'Cancel',
+}
+
+export const LIBRARY_LABELS = {
+  mine: '🔒 Only you',
+  shared: '🌍 Shared',
+  sharedByMe: '🌍 Shared by you',
+  filters: { all: 'All', mine: 'Only mine', shared: 'Shared library' },
+  emptyFilter: { mine: 'You haven’t added any private recipes yet.', shared: 'The shared library is empty.' },
 }
 
 export const LOAD_RECIPES_FAILED = "Couldn't load your recipes. Please refresh the page."

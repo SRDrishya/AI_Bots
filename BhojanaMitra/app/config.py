@@ -23,8 +23,8 @@ DEFAULT_SCAN_SECONDS = 15   # how often the recipes folder is checked for new or
 class Settings:
     host: str
     port: int
-    recipes_dir: Path      # drop recipe files (text, PDF, images) here
-    data_dir: Path         # converted recipes + the list of processed files
+    recipes_dir: Path      # recipe files: shared/ for everyone, users/<uid>/ for each person's own
+    data_dir: Path         # converted recipes, file lists and search indexes (same shared/ users/ layout)
     scan_seconds: int
     gemini_api_key: str
     gemini_model: str
@@ -32,6 +32,7 @@ class Settings:
     anthropic_api_key: str
     anthropic_model: str
     ai_provider: str       # main provider; the other one (if its key is set) is the fallback
+    firebase_project_id: str   # sign-in (Google, mobile OTP); empty = nobody can sign in
 
 
 def _int_env(name: str, default: int) -> int:
@@ -62,4 +63,5 @@ def get_settings() -> Settings:
         anthropic_api_key=os.getenv("ANTHROPIC_API_KEY", "").strip(),
         anthropic_model=os.getenv("ANTHROPIC_MODEL", "").strip() or DEFAULT_ANTHROPIC_MODEL,
         ai_provider=_ai_provider(),
+        firebase_project_id=os.getenv("FIREBASE_PROJECT_ID", "").strip(),
     )

@@ -76,6 +76,7 @@ class RecipeLibrary:
         self.converter_version = converter_version
         self.waiting: list[str] = []           # files waiting for an AI key to be set up
         self.pending: set[str] = set()         # uploaded files not converted yet
+        self._uploaders: dict[str, str] = {}   # uploaded file -> user id, until it's converted
         self.recipes_dir.mkdir(parents=True, exist_ok=True)
         self.recipes_out.mkdir(parents=True, exist_ok=True)
         self._lock = asyncio.Lock()
@@ -115,6 +116,10 @@ class RecipeLibrary:
         if not path.exists():
             return None
         return Recipe.model_validate_json(path.read_text(encoding="utf-8"))
+
+    def uploaded_by(self, source_file: str) -> str | None:
+        record = self._records.get(source_file)
+        return record.uploaded_by if record else None
 
     def file_records(self) -> list[FileRecord]:
         return sorted(self._records.values(), key=lambda r: r.file.lower())
@@ -183,19 +188,22 @@ class RecipeLibrary:
         return not up_to_date or (retry_failed and old.status == "failed")
 
     async def _convert_and_record(self, name: str, path: Path, sha256: str) -> FileRecord:
+        old = self._records.get(name)
         record = await self._process(name, path, sha256)
         record.converter_version = self.converter_version
+        record.uploaded_by = self._uploaders.pop(name, None) or (old.uploaded_by if old else None)
         self._records[name] = record
         self._save_manifest()   # save after each file so progress survives a restart
         return record
 
     # ---------- uploads ----------
 
-    def save_upload(self, original_name: str, data: bytes) -> str:
-        """Store an uploaded file in recipes/uploads/ and return its name inside the recipes folder.
+    def save_upload(self, original_name: str, data: bytes, uploaded_by: str | None = None) -> str:
+        """Store an uploaded file in <recipes folder>/uploads/ and return its name inside that folder.
 
         Raises UnsupportedFile for a type we can't read, an empty file or one that's too big.
         Uploading the same content again returns the earlier file instead of storing a copy.
+        `uploaded_by` (a user id) is kept in the file list so shared recipes can be traced back.
         """
         suffix = Path(original_name).suffix.lower()
         check_upload(suffix, len(data))
@@ -215,6 +223,8 @@ class RecipeLibrary:
         temp.replace(folder / candidate)
         name = f"{UPLOAD_SUBFOLDER}/{candidate}"
         self.pending.add(name)
+        if uploaded_by:
+            self._uploaders[name] = uploaded_by
         log.info("Saved upload %s as %s", original_name, name)
         return name
 

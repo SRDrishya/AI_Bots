@@ -5,3 +5,7 @@ __pycache__/
 .pytest_cache/
 *.log
 data/
+
+# Recipes uploaded by people: private folders and shared uploads stay out of git
+recipes/users/
+recipes/shared/uploads/

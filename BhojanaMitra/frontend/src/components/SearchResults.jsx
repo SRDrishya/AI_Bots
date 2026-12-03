@@ -1,6 +1,6 @@
 import { Link } from 'react-router-dom'
 import { SEARCH_MESSAGES } from '../messages.js'
-import { DietMark } from './RecipeCard.jsx'
+import { DietMark, LibraryLabel, recipeKey } from './RecipeCard.jsx'
 import { recipeMeta } from './recipeText.js'
 import TimeBadge from './TimeBadge.jsx'
 
@@ -11,7 +11,7 @@ function ResultCard({ result, mode, onOpen }) {
   return (
     <button type="button" className={`recipe-card result-card ${canMake ? 'can-make' : ''}`} onClick={onOpen}>
       <h3><DietMark diet={recipe.diet} />{recipe.title}</h3>
-      <TimeBadge recipe={recipe} />
+      <div className="card-badges"><TimeBadge recipe={recipe} /><LibraryLabel recipe={recipe} /></div>
       <div className="meta">{recipeMeta(recipe)}</div>
       {recipe.description && mode !== 'ingredients' && <div className="meta">{recipe.description}</div>}
       {yourIngredients.length > 0 && <div className="uses">{SEARCH_MESSAGES.uses(yourIngredients)}</div>}
@@ -44,7 +44,7 @@ export default function SearchResults({ state, terms, outcome, onOpenRecipe }) {
       <div className="recipe-grid">
         {results.map((result) => (
           <ResultCard
-            key={result.recipe.id}
+            key={recipeKey(result.recipe)}
             result={result}
             mode={mode}
             onOpen={() => onOpenRecipe(result.recipe, result.checked ? result.have : null)}

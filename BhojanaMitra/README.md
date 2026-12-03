@@ -40,9 +40,45 @@ understands three kinds (`app/services/search.py`), tried in this order:
 - Known gap: regional names that aren't in the recipe (`thakkali sadam` for tomato rice) aren't
   found yet. That needs the converter to record other names for each dish, or a multilingual model.
 
+## Signing in
+
+Everyone signs in before using the app: with their **Google account** or their **mobile number**
+(a 6-digit code by SMS). Sign-in is handled by Firebase Authentication; Apple sign-in can be added
+later. The backend checks each request's Firebase token (`app/services/auth.py`), so a person only
+ever gets their own private recipes.
+
+### Sign-in setup (once)
+
+1. Go to <https://console.firebase.google.com> and **Add project** (you can pick the existing
+   Google Cloud project you use for SpendLens). Google Analytics isn't needed.
+2. **Build → Authentication → Get started → Sign-in method**: enable **Google** and **Phone**.
+3. **Authentication → Settings → Authorized domains**: `localhost` is there already. Add
+   `127.0.0.1` too if you open the app at http://127.0.0.1:8020.
+4. **Project settings → General → Your apps → Add app → Web** (no hosting needed). Copy the config
+   values into `frontend/.env.local` (start from `frontend/.env.example`), then run `npm run build`.
+5. Put the project id in the backend `.env`: `FIREBASE_PROJECT_ID=your-project-id`, and restart.
+
+To try mobile sign-in without sending real SMS, add a test number and code under
+**Authentication → Sign-in method → Phone → Phone numbers for testing** (e.g. `+91 99999 00000`,
+code `123456`). Real SMS have a free monthly allowance on Firebase, then a small charge each.
+
+## Shared and private recipes
+
+| Library | Who sees it | Files | Converted data |
+|---|---|---|---|
+| Shared | everyone | `recipes/shared/` | `data/shared/` |
+| Private | only that person | `recipes/users/<user id>/` | `data/users/<user id>/` |
+
+Search and **My recipes** cover the shared library plus your own private recipes. On My recipes,
+each card shows **🔒 Only you**, **🌍 Shared** or **🌍 Shared by you**, with tabs to show all, only
+yours, or only the shared library. A private folder is created the first time someone uploads a
+private recipe. The starter recipes are in the shared library.
+
 ## Adding recipes
 
-On the **My recipes** page (`/recipes`), press **Upload recipes** (or drag files onto the upload box). Several files at once are fine.
+On the **My recipes** page (`/recipes`), press **Upload recipes** (or drag files onto the upload box).
+Several files at once are fine. Before uploading, the app asks **who should see them**:
+**Only me** (your private recipes) or **Share with everyone** (the shared library).
 
 | Type | Examples | Limit |
 |------|----------|-------|
@@ -50,25 +86,29 @@ On the **My recipes** page (`/recipes`), press **Upload recipes** (or drag files
 | PDF | `.pdf`: cookbook pages, including scanned ones | 30 MB |
 | Images | `.jpg`, `.jpeg`, `.png`, `.webp`: a photo of a handwritten recipe card | 5 MB |
 
-Each upload shows its own progress: *Reading the recipe…*, then *Added Tomato Rice* (one file can
-hold several recipes), or a short message with **Try again** if it couldn't be read. The page never
-shows where files are stored, which AI read them, or raw AI errors. Those details are in the server log.
+Each upload shows its own progress: *Reading the recipe…*, then *Added to your recipes: Tomato Rice*
+or *Shared with everyone: Tomato Rice* (one file can hold several recipes), or a short message with
+**Try again** if it couldn't be read. The page never shows where files are stored, which AI read
+them, who shared a recipe (other than "Shared by you"), or raw AI errors. Those details stay on the
+server (who shared what is recorded in `data/shared/files.json`).
 
 ### Behind the scenes
 
-- Uploads are saved to `recipes/uploads/` (unsafe characters in the name are replaced, and an
-  existing name gets `-2`, `-3`…). Uploading the same content twice stores it once.
-- Conversion starts right away. Each recipe is saved to `data/recipes/<id>.json`.
-- The app also watches the whole `recipes/` folder every 15 seconds (`SCAN_SECONDS`), so files
-  can still be added on the server directly. A new file is converted, a changed file is converted
-  again (its old recipes are replaced), a deleted file's recipes are removed, and an unchanged file
-  is skipped, so there's no AI cost.
+- Uploads are saved to `uploads/` inside the library's folder (`recipes/shared/uploads/` or
+  `recipes/users/<user id>/uploads/`). Unsafe characters in the name are replaced, and an existing
+  name gets `-2`, `-3`…. Uploading the same content twice to the same library stores it once.
+- Conversion starts right away. Each recipe is saved to `data/<library>/recipes/<id>.json`.
+- The app also watches all the recipe folders every 15 seconds (`SCAN_SECONDS`), so files can still
+  be added on the server directly (put them in `recipes/shared/` to share them). A new file is
+  converted, a changed file is converted again (its old recipes are replaced), a deleted file's
+  recipes are removed, and an unchanged file is skipped, so there's no AI cost.
 - A file that fails is not retried on its own; it's retried on **Try again** or when the file changes.
 - When the AI instructions improve, `CONVERTER_VERSION` in `app/services/converter.py` goes up and
   every file is converted again automatically.
 
-The files in `recipes/` are the originals and are committed to git. `data/` is generated, is not
-committed, and can be deleted at any time; everything is then converted again.
+The starter recipes in `recipes/shared/` are committed to git. Files people upload
+(`recipes/users/`, `recipes/shared/uploads/`) are not. `data/` is generated, is not committed, and
+can be deleted at any time; everything is then converted again.
 
 ### Recipe format
 
@@ -105,10 +145,11 @@ cd BhojanaMitra
 python -m venv .venv
 .venv\Scripts\activate        # Windows  (source .venv/bin/activate on macOS/Linux)
 pip install -r requirements.txt
-copy .env.example .env        # then add GEMINI_API_KEY and/or ANTHROPIC_API_KEY
+copy .env.example .env        # then add an AI key and FIREBASE_PROJECT_ID (see Sign-in setup)
 
 cd frontend
 npm install
+copy .env.example .env.local  # then fill in the Firebase web config
 npm run build                 # builds the UI into frontend/dist
 cd ..
 python -m app
@@ -144,24 +185,27 @@ The tests use a fake converter and make no AI calls.
 
 ```
 app/
-  main.py               FastAPI app: /api routes, and serves the built UI
+  main.py               FastAPI app: /api routes (all need sign-in), and serves the built UI
   config.py             settings from .env
   models.py             recipe format
   services/
-    library.py          watches the recipes folder, keeps converted recipes in sync
+    auth.py             checks Firebase sign-in tokens
+    libraries.py        the shared library and one private library per person
+    library.py          one library: watches its folder, keeps converted recipes in sync
     search.py           one search box: dish names, ingredients, ideas
     recipe_index.py     semantic index over the recipes (local embeddings)
     converter.py        the AI prompt that turns a file into recipes
     reader.py           reads text / PDF / image files for the AI
     ai.py               Gemini first, Claude as fallback
     gemini.py, claude.py
-recipes/                your recipe files (input)
-data/                   converted recipes (generated, not in git)
+recipes/                recipe files: shared/ and users/<user id>/
+data/                   converted recipes and search indexes, same layout (generated, not in git)
 frontend/               React UI (Vite + React Router)
-  src/App.jsx           routes: / (find a recipe) and /recipes (my recipes)
-  src/pages/            HomePage (search + roadmap), RecipesPage (upload + all recipes)
+  src/App.jsx           routes: /login, / (find a recipe), /recipes (my recipes); sign-in required
+  src/pages/            LoginPage, HomePage (search + roadmap), RecipesPage (upload + recipes)
+  src/firebase.js, src/auth.jsx   Firebase sign-in and who is signed in
   src/components/       Header, PantryCard (search box), SearchResults, RecipeLibrary, UploadRecipes,
-                        RecipeCard, RecipeDetail, Roadmap
+                        RecipeCard, RecipeDetail, Roadmap, TimeBadge, LiveClock
   src/api.js            calls to the backend
   src/styles.css        kitchen colour palette
 tests/

@@ -2,8 +2,9 @@
 
 Each recipe becomes one short document (title, description, cuisine, tags, ingredient names),
 embedded with a small local model (BAAI/bge-small-en-v1.5 via fastembed: free, no API key, no
-quota; downloaded once, ~70 MB, into data/models). Vectors are kept in data/index.json together
-with a hash of each document, so only new or changed recipes are embedded again.
+quota; downloaded once, ~70 MB, into data/models). Each library keeps its vectors in its own
+index.json (data/shared/, data/users/<uid>/) with a hash of each document, so only new or changed
+recipes are embedded again.
 
 If the model can't be loaded (e.g. no internet on the very first run), search still works with
 name and ingredient matching; only "find similar" results are missing.
@@ -36,36 +37,42 @@ def recipe_document(recipe: Recipe) -> str:
     return ". ".join(p for p in parts if p)
 
 
+def local_embedder(models_dir: Path) -> EmbedFn:
+    """The local model, loaded on first use and shared by every index (one copy in memory).
+    Returns None from then on if it can't be loaded."""
+    state = {"model": None, "broken": False}
+    lock = threading.Lock()
+
+    def embed(texts: list[str], is_query: bool) -> np.ndarray | None:
+        if state["broken"]:
+            return None
+        try:
+            with lock:
+                if state["model"] is None:
+                    from fastembed import TextEmbedding
+
+                    state["model"] = TextEmbedding(MODEL_NAME, cache_dir=str(models_dir))
+            model = state["model"]
+            vectors = model.query_embed(texts) if is_query else model.embed(texts)
+            return np.array(list(vectors), dtype=np.float32)
+        except Exception:
+            log.exception("Recipe search model couldn't be loaded; similar-recipe search is off")
+            state["broken"] = True
+            return None
+
+    return embed
+
+
 class RecipeIndex:
-    def __init__(self, data_dir: Path, embed: EmbedFn | None = None):
-        self.path = data_dir / "index.json"
-        self.models_dir = data_dir / "models"
-        self._embed_fn = embed
-        self._model = None
-        self._broken = False          # model failed to load; don't retry on every search
+    """Vectors for one library (the shared one, or one person's), stored at `path`."""
+
+    def __init__(self, path: Path, embed: EmbedFn):
+        self.path = path
+        self._embed = embed
         self._lock = threading.Lock()
         self._vectors: dict[str, np.ndarray] = {}
         self._hashes: dict[str, str] = {}
         self._load()
-
-    # ---------- embedding ----------
-
-    def _embed(self, texts: list[str], is_query: bool) -> np.ndarray | None:
-        if self._embed_fn:
-            return self._embed_fn(texts, is_query)
-        if self._broken:
-            return None
-        try:
-            if self._model is None:
-                from fastembed import TextEmbedding
-
-                self._model = TextEmbedding(MODEL_NAME, cache_dir=str(self.models_dir))
-            vectors = self._model.query_embed(texts) if is_query else self._model.embed(texts)
-            return np.array(list(vectors), dtype=np.float32)
-        except Exception:
-            log.exception("Recipe search model couldn't be loaded; similar-recipe search is off")
-            self._broken = True
-            return None
 
     # ---------- storage ----------
 

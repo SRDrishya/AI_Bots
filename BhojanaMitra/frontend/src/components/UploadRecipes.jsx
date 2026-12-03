@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { api } from '../api.js'
-import { uploadMessage } from '../messages.js'
+import { UPLOAD_CHOICE, uploadMessage } from '../messages.js'
 
 const POLL_MS = 2000
 const BUSY = new Set(['uploading', 'reading'])
@@ -45,6 +45,7 @@ export default function UploadRecipes({ onRecipesAdded }) {
   const [rules, setRules] = useState(null)   // allowed types and size limits, from the backend
   const [items, setItems] = useState([])     // one entry per chosen file
   const [dragging, setDragging] = useState(false)
+  const [chosenFiles, setChosenFiles] = useState(null)   // files waiting for "only me" / "share" answer
   const inputRef = useRef(null)
 
   useEffect(() => {
@@ -54,8 +55,16 @@ export default function UploadRecipes({ onRecipesAdded }) {
   const update = (key, changes) =>
     setItems((list) => list.map((item) => (item.key === key ? { ...item, ...changes } : item)))
 
-  const uploadFiles = async (fileList) => {
-    const chosen = [...fileList].map((file, index) => {
+  // Step 1: files picked or dropped -> ask who should see them.
+  const chooseFiles = (fileList) => {
+    const files = [...fileList]
+    if (files.length) setChosenFiles(files)
+  }
+
+  // Step 2: upload with the answer ('private' or 'shared').
+  const uploadFiles = async (files, visibility) => {
+    setChosenFiles(null)
+    const chosen = files.map((file, index) => {
       const problem = checkFile(file, rules)
       return {
         key: `${Date.now()}-${index}-${file.name}`, file, file_name: file.name, recipes: [],
@@ -73,7 +82,7 @@ export default function UploadRecipes({ onRecipesAdded }) {
     }
     if (!toSend.length) return
     try {
-      const results = await api.upload(toSend.map((item) => item.file))
+      const results = await api.upload(toSend.map((item) => item.file), visibility)
       results.forEach((result, index) => update(toSend[index].key, result))
     } catch (exc) {
       const problem = exc.detail?.reason ? exc.detail : { reason: exc.status === 0 ? 'network' : 'read_failed' }
@@ -120,7 +129,7 @@ export default function UploadRecipes({ onRecipesAdded }) {
       className={`upload-zone ${dragging ? 'dragging' : ''}`}
       onDragOver={(event) => { event.preventDefault(); setDragging(true) }}
       onDragLeave={() => setDragging(false)}
-      onDrop={(event) => { event.preventDefault(); setDragging(false); uploadFiles(event.dataTransfer.files) }}
+      onDrop={(event) => { event.preventDefault(); setDragging(false); chooseFiles(event.dataTransfer.files) }}
     >
       <div className="upload-prompt">
         <div>
@@ -136,9 +145,28 @@ export default function UploadRecipes({ onRecipesAdded }) {
           accept={accept}
           multiple
           hidden
-          onChange={(event) => { uploadFiles(event.target.files); event.target.value = '' }}
+          onChange={(event) => { chooseFiles(event.target.files); event.target.value = '' }}
         />
       </div>
+      {chosenFiles && (
+        <div className="visibility-choice" role="group" aria-labelledby="visibility-question">
+          <div id="visibility-question" className="choice-question">
+            {UPLOAD_CHOICE.question(chosenFiles.length)}
+            <span className="choice-files">{chosenFiles.map((f) => f.name).join(', ')}</span>
+          </div>
+          <div className="choice-buttons">
+            <button type="button" className="choice private" onClick={() => uploadFiles(chosenFiles, 'private')}>
+              <strong>🔒 {UPLOAD_CHOICE.private}</strong>
+              <span>{UPLOAD_CHOICE.privateHint}</span>
+            </button>
+            <button type="button" className="choice shared" onClick={() => uploadFiles(chosenFiles, 'shared')}>
+              <strong>🌍 {UPLOAD_CHOICE.shared}</strong>
+              <span>{UPLOAD_CHOICE.sharedHint}</span>
+            </button>
+          </div>
+          <button type="button" className="btn-link" onClick={() => setChosenFiles(null)}>{UPLOAD_CHOICE.cancel}</button>
+        </div>
+      )}
       {items.length > 0 && (
         <div className="upload-list">
           {items.map((item) => (

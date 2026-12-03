@@ -122,3 +122,4 @@ class FileRecord(BaseModel):
     error: str | None = None
     processed_at: str
     converter_version: int = 1   # files read by an older converter are converted again
+    uploaded_by: str | None = None   # user id of whoever uploaded it from the page (never shown to others)
