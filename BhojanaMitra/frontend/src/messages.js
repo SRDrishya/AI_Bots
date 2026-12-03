@@ -20,3 +20,22 @@ export function uploadMessage(item) {
 }
 
 export const LOAD_RECIPES_FAILED = "Couldn't load your recipes. Please refresh the page."
+
+const quoted = (terms) => terms.map((t) => `“${t}”`).join(', ')
+
+export const SEARCH_MESSAGES = {
+  needTerm: 'Type a dish name or an ingredient first.',
+  searching: 'Looking through your recipes…',
+  failed: "Couldn't search right now. Please try again.",
+  noMatch: (terms) => `No recipes found for ${quoted(terms)}. Try another dish or ingredient, or upload more recipes below.`,
+  // Heading above the results, by how the search was understood.
+  heading: {
+    dish: (count) => (count === 1 ? 'Here is your recipe' : `${count} recipes with that name`),
+    ingredients: (count) => `${count} recipe${count === 1 ? '' : 's'} you can try with your ingredients`,
+    similar: (count) => `Closest match${count === 1 ? '' : 'es'} in your recipes`,
+  },
+  canMake: 'You have everything',
+  missing: (items) => `Missing: ${items.join(', ')}`,
+  uses: (terms) => `Uses your ${terms.join(', ')}`,
+  open: 'Open recipe →',
+}

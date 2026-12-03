@@ -8,9 +8,37 @@ The app is built in parts. Recipe search is one part, not the whole app:
 | Part | What it does | Status |
 |------|--------------|--------|
 | Recipe library | Upload recipe files (text, PDF, photos); AI converts them into structured recipes | Ready |
-| Recipe finder | Answers from the saved recipes using RAG, matched to your ingredients | Next |
+| Recipe search | One box for a dish name, your ingredients, or an idea; semantic index (RAG retrieval) | Ready |
+| Ask about recipes (RAG answers) | AI answers questions from the retrieved recipes ("what can I use instead of curd here?") | Next |
 | Cook along | Shows one step at a time while you cook | Later |
 | Kitchen timers | Timers started from recipe steps, several at once | Later |
+
+## Finding recipes
+
+Type into the search box and press **Find recipes**. Each chip is one search term; the search
+understands three kinds (`app/services/search.py`), tried in this order:
+
+| You type | Understood as | You see |
+|---|---|---|
+| `tomato rice`, `tmoto rice`, `sambar`, `chitranna`, `chutney` | a dish name (typos are fine) | only those dishes |
+| `tomato`, `onion`, `rice` | your ingredients | recipes that use them, with what's missing |
+| `something for breakfast`, `spicy paneer curry` | an idea | the closest recipes from the semantic index |
+
+- A single ingredient like `tomato` is not taken as a dish name, even though "Tomato Rice" contains it.
+  Separate chips that together spell a dish name (`Tomato` + `Rice`) do count as that dish.
+- A dish name with ingredients (`tomato rice`, `onion`) shows the dish and checks what you have.
+- Ingredient matching handles plurals and common alternatives ("tomatoes" = "tomato", "curd" =
+  "yogurt"), and "dal" matches "toor dal". But "chilli" doesn't match "chilli powder", and "rice"
+  doesn't match "rice flour", because those are different products. Kitchen basics (salt, oil,
+  water…) and optional ingredients never count as missing. Recipes you can fully make come first,
+  then those using more of your ingredients.
+- Ideas use the **semantic index** (`app/services/recipe_index.py`, the retrieval part of RAG): each
+  recipe's title, description, tags and ingredients are embedded with a small local model
+  (`BAAI/bge-small-en-v1.5` via fastembed). It's free, needs no API key and no quota, and downloads
+  once (~70 MB) into `data/models`. Only close matches are shown, so `chocolate cake` finds nothing
+  instead of random recipes. New or changed recipes are embedded automatically.
+- Known gap: regional names that aren't in the recipe (`thakkali sadam` for tomato rice) aren't
+  found yet. That needs the converter to record other names for each dish, or a multilingual model.
 
 ## Adding recipes
 
@@ -116,6 +144,8 @@ app/
   models.py             recipe format
   services/
     library.py          watches the recipes folder, keeps converted recipes in sync
+    search.py           one search box: dish names, ingredients, ideas
+    recipe_index.py     semantic index over the recipes (local embeddings)
     converter.py        the AI prompt that turns a file into recipes
     reader.py           reads text / PDF / image files for the AI
     ai.py               Gemini first, Claude as fallback
@@ -124,7 +154,7 @@ recipes/                your recipe files (input)
 data/                   converted recipes (generated, not in git)
 frontend/               React UI (Vite)
   src/App.jsx           page layout
-  src/components/       Header, PantryCard (ingredient picker), RecipeLibrary, UploadRecipes,
+  src/components/       Header, PantryCard (ingredient picker), SearchResults, RecipeLibrary, UploadRecipes,
                         RecipeCard, RecipeDetail, Roadmap
   src/api.js            calls to the backend
   src/styles.css        kitchen colour palette

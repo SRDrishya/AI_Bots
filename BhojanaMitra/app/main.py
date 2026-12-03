@@ -13,7 +13,7 @@ import uuid
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI, File, HTTPException, Request, UploadFile
+from fastapi import FastAPI, File, HTTPException, Query, Request, UploadFile
 from fastapi.responses import FileResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 
@@ -21,6 +21,8 @@ from app.config import FRONTEND_DIST, get_settings
 from app.models import PublicRecipe
 from app.services.library import RecipeLibrary
 from app.services.reader import MAX_UPLOAD_BYTES, SIZE_LIMITS_MB, UnsupportedFile
+from app.services.recipe_index import RecipeIndex
+from app.services.search import search
 
 log = logging.getLogger(__name__)
 
@@ -32,6 +34,11 @@ async def lifespan(app: FastAPI):
     app.state.library = library
     app.state.uploads = {}
     app.state.tasks = set()
+    app.state.index = RecipeIndex(settings.data_dir)
+    # Load the search model and embed any new recipes in the background, so the first search is quick.
+    warm_up = asyncio.create_task(asyncio.to_thread(app.state.index.sync, library.list_recipes()))
+    app.state.tasks.add(warm_up)
+    warm_up.add_done_callback(app.state.tasks.discard)
     # Files can still be added straight into the recipes folder on the server; the watcher picks them up.
     watcher = asyncio.create_task(library.watch(settings.scan_seconds))
     log.info("Watching %s for recipe files (every %ss)", settings.recipes_dir, settings.scan_seconds)
@@ -67,6 +74,31 @@ def get_recipe(recipe_id: str, request: Request):
     if recipe is None:
         raise HTTPException(404, "Recipe not found")
     return recipe
+
+
+# ---------- search ----------
+
+MAX_SEARCH_TERMS = 30
+
+
+@app.get("/api/search")
+def search_recipes(request: Request, terms: list[str] = Query(default=[])) -> dict:
+    """One search box: a dish name, your ingredients, or an idea. ?terms=tomato rice  or
+    ?terms=tomato&terms=onion. Returns {mode: dish|ingredients|similar|none, results: [...]};
+    each result: {recipe, matched, have, missing, checked, can_make}."""
+    terms = [t[:80] for t in terms[:MAX_SEARCH_TERMS]]
+    recipes = _library(request).list_recipes()
+    index: RecipeIndex = request.app.state.index
+    outcome = search(recipes, terms, similarity=lambda query: index.similarities(query, recipes))
+    return {
+        "mode": outcome.mode,
+        "results": [
+            {"recipe": PublicRecipe.model_validate(r.recipe, from_attributes=True).model_dump(),
+             "matched": r.matched_terms, "have": r.have, "missing": r.missing, "checked": r.checked,
+             "can_make": r.can_make}
+            for r in outcome.results
+        ],
+    }
 
 
 # ---------- uploads ----------

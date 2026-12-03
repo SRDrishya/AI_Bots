@@ -290,3 +290,25 @@ footer {
   nav { display: none; }
   .pantry-card { padding: 20px; }
 }
+
+/* Search results */
+.search-results { margin-top: 22px; }
+.results-heading { font-weight: 700; color: var(--cinnamon); }
+.search-results .recipe-grid { margin-top: 10px; }
+.result-card .uses { margin-top: 8px; font-size: 0.86rem; color: var(--clove-soft); }
+.result-card .have-all, .result-card .missing {
+  margin-top: 10px; font-size: 0.86rem; font-weight: 600; padding: 4px 10px; border-radius: 999px; display: inline-block;
+}
+.result-card .have-all { background: var(--curry-leaf-soft); color: var(--curry-leaf); }
+.result-card .missing { background: #fdebd0; color: var(--cinnamon); }
+.result-card.can-make { border-color: #cfe2c4; }
+
+/* Ingredient checklist in the recipe pop-up (opened from a search) */
+.ingredients.checklist li { padding-left: 22px; position: relative; }
+.ingredients.checklist li::before { position: absolute; left: 0; font-weight: 700; }
+.ingredients.checklist li.have::before { content: "✓"; color: var(--curry-leaf); }
+.ingredients.checklist li.need::before { content: "+"; color: var(--chilli); }
+.ingredients.checklist li.need { color: var(--chilli-dark); }
+.result-card .open-hint { margin-top: 10px; font-size: 0.86rem; font-weight: 600; color: var(--chilli); }
+.search-results.mode-dish .result-card { border-color: var(--saffron); }
+.pantry-card .hint em { color: var(--cinnamon); font-style: normal; font-weight: 600; }

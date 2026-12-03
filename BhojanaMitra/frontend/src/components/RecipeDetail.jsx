@@ -1,8 +1,10 @@
 import { useEffect, useRef } from 'react'
 import { DIET_LABEL, recipeMeta } from './recipeText.js'
 
-export default function RecipeDetail({ recipe, onClose }) {
+/** `have` (optional, from a search): ingredient names you already have; they get a tick. */
+export default function RecipeDetail({ recipe, have = null, onClose }) {
   const dialogRef = useRef(null)
+  const haveSet = have ? new Set(have) : null
 
   useEffect(() => {
     const dialog = dialogRef.current
@@ -28,11 +30,12 @@ export default function RecipeDetail({ recipe, onClose }) {
 
       <div className="detail-body">
         <h3>Ingredients</h3>
-        <ul className="ingredients">
+        <ul className={`ingredients ${haveSet ? 'checklist' : ''}`}>
           {recipe.ingredients.map((item, index) => {
             const amount = [item.quantity, item.unit].filter(Boolean).join(' ')
+            const status = !haveSet ? '' : haveSet.has(item.name) ? 'have' : item.optional ? '' : 'need'
             return (
-              <li key={index}>
+              <li key={index} className={status}>
                 {amount && <span className="qty">{amount} </span>}
                 {item.name}
                 {item.note && <span className="note">, {item.note}</span>}

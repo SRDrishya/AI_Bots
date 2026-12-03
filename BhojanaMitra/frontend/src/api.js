@@ -27,6 +27,12 @@ async function request(path, options = {}) {
 export const api = {
   recipes: () => request('/api/recipes'),
   recipe: (id) => request(`/api/recipes/${encodeURIComponent(id)}`),
+  /** One search box: dish names, ingredients or an idea. Returns {mode, results}. */
+  search: (terms) => {
+    const params = new URLSearchParams()
+    terms.forEach((term) => params.append('terms', term))
+    return request(`/api/search?${params}`)
+  },
   uploadRules: () => request('/api/uploads/rules'),
   upload: (files) => {
     const form = new FormData()

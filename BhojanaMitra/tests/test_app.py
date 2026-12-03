@@ -7,6 +7,8 @@ from app.config import FRONTEND_DIST
 from app.main import app
 from app.models import Ingredient, RecipeDraft, Step
 from app.services.errors import AIError
+from app.services.recipe_index import RecipeIndex
+from tests.fakes import fake_embed
 
 
 class FakeConverter:
@@ -33,6 +35,8 @@ def client(tmp_path, monkeypatch):
     monkeypatch.setenv("RECIPES_DIR", str(tmp_path / "recipes"))
     monkeypatch.setenv("DATA_DIR", str(tmp_path / "data"))
     monkeypatch.setenv("SCAN_SECONDS", "3600")   # keep the folder watcher out of the way
+    # Use the fake embedder instead of downloading the real model.
+    monkeypatch.setattr("app.main.RecipeIndex", lambda data_dir: RecipeIndex(data_dir, embed=fake_embed))
     with TestClient(app) as test_client:
         library = app.state.library
         library.converter = FakeConverter()
@@ -136,6 +140,24 @@ def test_failure_shows_friendly_message_and_retry_works(client):
     converter.fail = False
     client.post(f"/api/uploads/{result['id']}/retry")
     assert wait_done(client, result["id"])["status"] == "added"
+
+
+def test_search_endpoint(client):
+    wait_done(client, upload(client, ("rice.txt", b"Tomato Rice\nLemon Rice", "text/plain")).json()[0]["id"])
+
+    dish = client.get("/api/search", params={"terms": ["tomato rice"]}).json()
+    assert dish["mode"] == "dish"
+    assert [r["recipe"]["title"] for r in dish["results"]] == ["Tomato Rice"]
+    assert "source_file" not in dish["results"][0]["recipe"]
+    assert dish["results"][0]["checked"] is False
+
+    ingredients = client.get("/api/search", params={"terms": ["Rice", "onion"]}).json()
+    assert ingredients["mode"] == "ingredients"
+    assert {r["recipe"]["title"] for r in ingredients["results"]} == {"Tomato Rice", "Lemon Rice"}
+    assert ingredients["results"][0]["can_make"] is True
+
+    assert client.get("/api/search", params={"terms": ["chocolate"]}).json() == {"mode": "none", "results": []}
+    assert client.get("/api/search").json() == {"mode": "none", "results": []}
 
 
 def test_file_without_recipe(client):
