@@ -1,14 +1,15 @@
+import { Link, NavLink } from 'react-router-dom'
+
 export default function Header() {
   return (
     <header className="topbar">
-      <div className="brand">
+      <Link to="/" className="brand">
         <div className="brand-mark" aria-hidden="true">🍲</div>
         BhojanaMitra
-      </div>
+      </Link>
       <nav>
-        <a href="#pantry">Find a recipe</a>
-        <a href="#library">My recipes</a>
-        <a href="#coming">What&apos;s cooking</a>
+        <NavLink to="/" end>Find a recipe</NavLink>
+        <NavLink to="/recipes">My recipes</NavLink>
       </nav>
     </header>
   )

@@ -30,7 +30,6 @@ export default function RecipeLibrary({ onOpenRecipe }) {
 
   return (
     <>
-      <h2 className="section-title" id="library">My recipes</h2>
       <section>
         <UploadRecipes onRecipesAdded={refresh} />
         {error && <div className="notice">{error}</div>}

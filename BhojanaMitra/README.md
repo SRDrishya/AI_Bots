@@ -42,7 +42,7 @@ understands three kinds (`app/services/search.py`), tried in this order:
 
 ## Adding recipes
 
-On the page, press **Upload recipes** (or drag files onto the upload box). Several files at once are fine.
+On the **My recipes** page (`/recipes`), press **Upload recipes** (or drag files onto the upload box). Several files at once are fine.
 
 | Type | Examples | Limit |
 |------|----------|-------|
@@ -152,9 +152,10 @@ app/
     gemini.py, claude.py
 recipes/                your recipe files (input)
 data/                   converted recipes (generated, not in git)
-frontend/               React UI (Vite)
-  src/App.jsx           page layout
-  src/components/       Header, PantryCard (ingredient picker), SearchResults, RecipeLibrary, UploadRecipes,
+frontend/               React UI (Vite + React Router)
+  src/App.jsx           routes: / (find a recipe) and /recipes (my recipes)
+  src/pages/            HomePage (search + roadmap), RecipesPage (upload + all recipes)
+  src/components/       Header, PantryCard (search box), SearchResults, RecipeLibrary, UploadRecipes,
                         RecipeCard, RecipeDetail, Roadmap
   src/api.js            calls to the backend
   src/styles.css        kitchen colour palette

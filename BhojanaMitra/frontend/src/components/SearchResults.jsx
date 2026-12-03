@@ -1,3 +1,4 @@
+import { Link } from 'react-router-dom'
 import { SEARCH_MESSAGES } from '../messages.js'
 import { DietMark } from './RecipeCard.jsx'
 import { recipeMeta } from './recipeText.js'
@@ -26,7 +27,13 @@ export default function SearchResults({ state, terms, outcome, onOpenRecipe }) {
   if (state === 'idle') return null
   if (state === 'searching' && !outcome) return <div className="notice">{SEARCH_MESSAGES.searching}</div>
   if (state === 'failed') return <div className="notice">{SEARCH_MESSAGES.failed}</div>
-  if (!results.length) return <div className="notice">{SEARCH_MESSAGES.noMatch(terms)}</div>
+  if (!results.length) {
+    return (
+      <div className="notice">
+        {SEARCH_MESSAGES.noMatch(terms)} <Link to="/recipes">{SEARCH_MESSAGES.addMore}</Link>
+      </div>
+    )
+  }
 
   const { mode } = outcome
   return (

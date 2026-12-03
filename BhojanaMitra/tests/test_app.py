@@ -64,11 +64,13 @@ def test_health(client):
 
 def test_home_page(client):
     # Serves the built React app, or one line of plain text when the UI isn't built yet.
-    response = client.get("/")
-    if (FRONTEND_DIST / "index.html").exists():
-        assert response.status_code == 200 and '<div id="root">' in response.text
-    else:
-        assert response.status_code == 503 and "npm run build" in response.text
+    # Page paths handled by React Router (/recipes) get the same app, so links and refreshes work.
+    for path in ("/", "/recipes"):
+        response = client.get(path)
+        if (FRONTEND_DIST / "index.html").exists():
+            assert response.status_code == 200 and '<div id="root">' in response.text
+        else:
+            assert response.status_code == 503 and "npm run build" in response.text
 
 
 def test_upload_rules(client):

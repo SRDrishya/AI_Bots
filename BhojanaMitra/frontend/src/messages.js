@@ -27,7 +27,8 @@ export const SEARCH_MESSAGES = {
   needTerm: 'Type a dish name or an ingredient first.',
   searching: 'Looking through your recipes…',
   failed: "Couldn't search right now. Please try again.",
-  noMatch: (terms) => `No recipes found for ${quoted(terms)}. Try another dish or ingredient, or upload more recipes below.`,
+  noMatch: (terms) => `No recipes found for ${quoted(terms)}. Try another dish or ingredient.`,
+  addMore: 'Add more recipes in My recipes →',
   // Heading above the results, by how the search was understood.
   heading: {
     dish: (count) => (count === 1 ? 'Here is your recipe' : `${count} recipes with that name`),

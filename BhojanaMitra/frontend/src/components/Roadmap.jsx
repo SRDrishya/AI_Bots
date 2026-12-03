@@ -1,8 +1,10 @@
 const FEATURES = [
   { icon: '🧺', title: 'My recipes', accent: 'var(--curry-leaf)', status: 'Ready',
     text: 'Upload recipe notes, PDFs or photos and they are read and organised for you.' },
-  { icon: '📖', title: 'Recipe finder', accent: 'var(--chilli)', status: 'Next up',
-    text: 'Answers from your saved recipes, matched to the ingredients you have.' },
+  { icon: '📖', title: 'Recipe finder', accent: 'var(--chilli)', status: 'Ready',
+    text: 'Search by dish name, by the ingredients you have, or by an idea like "something for breakfast".' },
+  { icon: '💬', title: 'Ask about a recipe', accent: 'var(--cinnamon)', status: 'Next up',
+    text: 'Ask things like "what can I use instead of curd?" and get answers from your own recipes.' },
   { icon: '👩‍🍳', title: 'Cook along', accent: 'var(--saffron)', status: 'Later',
     text: 'One step at a time, so you can keep your hands on the pan, not the screen.' },
   { icon: '⏲️', title: 'Kitchen timers', accent: 'var(--turmeric)', status: 'Later',
