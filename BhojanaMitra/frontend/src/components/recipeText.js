@@ -8,11 +8,3 @@ export function recipeMeta(recipe) {
   parts.push(`${recipe.ingredients.length} ingredients`)
   return parts.join(' · ')
 }
-
-export function timeAgo(iso) {
-  if (!iso) return 'not yet'
-  const seconds = Math.round((Date.now() - new Date(iso)) / 1000)
-  if (seconds < 60) return 'just now'
-  if (seconds < 3600) return `${Math.round(seconds / 60)} min ago`
-  return new Date(iso).toLocaleString()
-}

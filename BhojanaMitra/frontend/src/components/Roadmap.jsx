@@ -1,6 +1,6 @@
 const FEATURES = [
   { icon: '🧺', title: 'My recipes', accent: 'var(--curry-leaf)', status: 'Ready',
-    text: 'Drop recipe notes, PDFs or photos in the recipes folder and they are read and organised for you.' },
+    text: 'Upload recipe notes, PDFs or photos and they are read and organised for you.' },
   { icon: '📖', title: 'Recipe finder', accent: 'var(--chilli)', status: 'Next up',
     text: 'Answers from your saved recipes, matched to the ingredients you have.' },
   { icon: '👩‍🍳', title: 'Cook along', accent: 'var(--saffron)', status: 'Later',

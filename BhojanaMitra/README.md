@@ -7,31 +7,37 @@ The app is built in parts. Recipe search is one part, not the whole app:
 
 | Part | What it does | Status |
 |------|--------------|--------|
-| Recipe library | Drop recipe files (text, PDF, photos) in a folder; AI converts them into structured recipes | Ready |
+| Recipe library | Upload recipe files (text, PDF, photos); AI converts them into structured recipes | Ready |
 | Recipe finder | Answers from the saved recipes using RAG, matched to your ingredients | Next |
 | Cook along | Shows one step at a time while you cook | Later |
 | Kitchen timers | Timers started from recipe steps, several at once | Later |
 
 ## Adding recipes
 
-Put recipe files in the `recipes/` folder. Sub-folders are fine.
+On the page, press **Upload recipes** (or drag files onto the upload box). Several files at once are fine.
 
-| Type | Examples |
-|------|----------|
-| Text | `.txt`, `.md`: typed notes, a WhatsApp message, a page copied from a website |
-| PDF | `.pdf`: cookbook pages, including scanned ones |
-| Images | `.jpg`, `.jpeg`, `.png`, `.webp`: a photo of a handwritten recipe card |
+| Type | Examples | Limit |
+|------|----------|-------|
+| Text | `.txt`, `.md`: typed notes, a WhatsApp message, a page copied from a website | 1 MB |
+| PDF | `.pdf`: cookbook pages, including scanned ones | 30 MB |
+| Images | `.jpg`, `.jpeg`, `.png`, `.webp`: a photo of a handwritten recipe card | 5 MB |
 
-While the app runs it checks the folder every 15 seconds (`SCAN_SECONDS`):
+Each upload shows its own progress: *Reading the recipe…*, then *Added Tomato Rice* (one file can
+hold several recipes), or a short message with **Try again** if it couldn't be read. The page never
+shows where files are stored, which AI read them, or raw AI errors. Those details are in the server log.
 
-- **New file**: AI reads it and saves each recipe in it to `data/recipes/<id>.json`.
-- **Changed file**: converted again, and its old recipes are replaced.
-- **Deleted file**: its recipes are removed.
-- **Unchanged file**: skipped, so there's no AI cost.
+### Behind the scenes
 
-One file can hold several recipes (`recipes/chutneys.txt` holds two). A file that fails to convert
-is not retried on its own. It is retried when you change it or press **Check folder now**. If no
-AI key is set, files wait and are converted as soon as a key is added.
+- Uploads are saved to `recipes/uploads/` (unsafe characters in the name are replaced, and an
+  existing name gets `-2`, `-3`…). Uploading the same content twice stores it once.
+- Conversion starts right away. Each recipe is saved to `data/recipes/<id>.json`.
+- The app also watches the whole `recipes/` folder every 15 seconds (`SCAN_SECONDS`), so files
+  can still be added on the server directly. A new file is converted, a changed file is converted
+  again (its old recipes are replaced), a deleted file's recipes are removed, and an unchanged file
+  is skipped, so there's no AI cost.
+- A file that fails is not retried on its own; it's retried on **Try again** or when the file changes.
+- When the AI instructions improve, `CONVERTER_VERSION` in `app/services/converter.py` goes up and
+  every file is converted again automatically.
 
 The files in `recipes/` are the originals and are committed to git. `data/` is generated, is not
 committed, and can be deleted at any time; everything is then converted again.
@@ -118,7 +124,7 @@ recipes/                your recipe files (input)
 data/                   converted recipes (generated, not in git)
 frontend/               React UI (Vite)
   src/App.jsx           page layout
-  src/components/       Header, PantryCard (ingredient picker), RecipeLibrary,
+  src/components/       Header, PantryCard (ingredient picker), RecipeLibrary, UploadRecipes,
                         RecipeCard, RecipeDetail, Roadmap
   src/api.js            calls to the backend
   src/styles.css        kitchen colour palette

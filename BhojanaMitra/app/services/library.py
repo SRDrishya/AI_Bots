@@ -1,6 +1,7 @@
 """The recipe library: watches the recipes folder and keeps the converted recipes in sync with it.
 
-  recipes/                 you drop recipe files here (sub-folders are fine)
+  recipes/                 recipe files; uploads from the web page land in recipes/uploads/,
+                           and files can also be dropped here directly (sub-folders are fine)
   data/files.json          which files were processed, their fingerprint and result
   data/recipes/<id>.json   one converted recipe per file
 
@@ -29,13 +30,14 @@ from app.models import FileRecord, Recipe, RecipeDraft
 from app.services.ai import ai_available
 from app.services.converter import CONVERTER_VERSION, convert_file
 from app.services.errors import AIError
-from app.services.reader import UnsupportedFile, is_supported
+from app.services.reader import UnsupportedFile, check_upload, is_supported
 
 log = logging.getLogger(__name__)
 
 Converter = Callable[[Path], Awaitable[tuple[list[RecipeDraft], str]]]
 SETTLE_SECONDS = 2.0      # a file modified this recently may still be copying; pick it up next scan
 IGNORED_PREFIXES = (".", "~$", "~")   # hidden files, Office lock files, editor temp files
+UPLOAD_SUBFOLDER = "uploads"          # files uploaded from the web page go to recipes/uploads/
 
 
 def now_iso() -> str:
@@ -73,6 +75,7 @@ class RecipeLibrary:
         self.ai_ready = ai_ready
         self.converter_version = converter_version
         self.waiting: list[str] = []           # files waiting for an AI key to be set up
+        self.pending: set[str] = set()         # uploaded files not converted yet
         self.recipes_dir.mkdir(parents=True, exist_ok=True)
         self.recipes_out.mkdir(parents=True, exist_ok=True)
         self._lock = asyncio.Lock()
@@ -173,6 +176,68 @@ class RecipeLibrary:
         log.info("Converted %s -> %s", name, ", ".join(ids))
         return FileRecord(file=name, sha256=sha256, status="converted", recipe_ids=ids, processed_at=now_iso())
 
+    def _convert_needed(self, name: str, sha256: str, retry_failed: bool) -> bool:
+        old = self._records.get(name)
+        up_to_date = (old and old.sha256 == sha256
+                      and (old.converter_version == self.converter_version or old.status == "unsupported"))
+        return not up_to_date or (retry_failed and old.status == "failed")
+
+    async def _convert_and_record(self, name: str, path: Path, sha256: str) -> FileRecord:
+        record = await self._process(name, path, sha256)
+        record.converter_version = self.converter_version
+        self._records[name] = record
+        self._save_manifest()   # save after each file so progress survives a restart
+        return record
+
+    # ---------- uploads ----------
+
+    def save_upload(self, original_name: str, data: bytes) -> str:
+        """Store an uploaded file in recipes/uploads/ and return its name inside the recipes folder.
+
+        Raises UnsupportedFile for a type we can't read, an empty file or one that's too big.
+        Uploading the same content again returns the earlier file instead of storing a copy.
+        """
+        suffix = Path(original_name).suffix.lower()
+        check_upload(suffix, len(data))
+        sha256 = hashlib.sha256(data).hexdigest()
+        for record in self._records.values():
+            if record.sha256 == sha256 and (self.recipes_dir / record.file).is_file():
+                return record.file
+
+        folder = self.recipes_dir / UPLOAD_SUBFOLDER
+        folder.mkdir(parents=True, exist_ok=True)
+        stem = re.sub(r"[^A-Za-z0-9_-]+", "-", Path(original_name).stem).strip("-_")[:60] or "recipe"
+        candidate, number = f"{stem}{suffix}", 2
+        while (folder / candidate).exists():
+            candidate, number = f"{stem}-{number}{suffix}", number + 1
+        temp = folder / f".{candidate}.uploading"   # dot prefix: the folder watcher ignores it
+        temp.write_bytes(data)
+        temp.replace(folder / candidate)
+        name = f"{UPLOAD_SUBFOLDER}/{candidate}"
+        self.pending.add(name)
+        log.info("Saved upload %s as %s", original_name, name)
+        return name
+
+    async def convert_now(self, name: str, retry_failed: bool = False) -> None:
+        """Convert one file right away (used for uploads) instead of waiting for the next scan."""
+        try:
+            async with self._lock:
+                path = self.recipes_dir / name
+                if not path.is_file():
+                    return
+                sha256 = await asyncio.to_thread(_sha256, path)
+                if self._convert_needed(name, sha256, retry_failed):
+                    await self._convert_and_record(name, path, sha256)
+        finally:
+            self.pending.discard(name)
+
+    def file_state(self, name: str) -> tuple[str, FileRecord | None]:
+        """-> ("reading", None) while a file waits or is being converted, else (status, record)."""
+        record = self._records.get(name)
+        if name in self.pending or name == self.working_on or record is None:
+            return "reading", None
+        return record.status, record
+
     async def scan(self, retry_failed: bool = False) -> dict:
         """Bring the converted recipes in line with the folder. Returns counts of what changed."""
         summary = {"new": 0, "updated": 0, "removed": 0, "failed": 0, "waiting": 0}
@@ -194,17 +259,12 @@ class RecipeLibrary:
                 except OSError:
                     continue       # locked or vanished mid-scan; try next time
                 old = self._records.get(name)
-                up_to_date = (old and old.sha256 == sha256
-                              and (old.converter_version == self.converter_version or old.status == "unsupported"))
-                if up_to_date and not (retry_failed and old.status == "failed"):
+                if not self._convert_needed(name, sha256, retry_failed):
                     continue
                 if not ai_ready and is_supported(path):
                     waiting.append(name)   # converted automatically once an AI key is added
                     continue
-                record = await self._process(name, path, sha256)
-                record.converter_version = self.converter_version
-                self._records[name] = record
-                self._save_manifest()   # save after each file so progress survives a restart
+                record = await self._convert_and_record(name, path, sha256)
                 if record.status == "failed":
                     summary["failed"] += 1
                 else:

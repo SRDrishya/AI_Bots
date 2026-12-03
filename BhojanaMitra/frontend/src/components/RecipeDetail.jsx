@@ -58,7 +58,6 @@ export default function RecipeDetail({ recipe, onClose }) {
             <div className="notes-box">{recipe.notes}</div>
           </>
         )}
-        <p className="optional">Read from {recipe.source_file} by {recipe.converted_by}</p>
       </div>
     </dialog>
   )

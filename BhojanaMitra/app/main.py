@@ -9,17 +9,18 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
+import uuid
 from contextlib import asynccontextmanager
+from pathlib import Path
 
-from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse, HTMLResponse
+from fastapi import FastAPI, File, HTTPException, Request, UploadFile
+from fastapi.responses import FileResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 
 from app.config import FRONTEND_DIST, get_settings
-from app.models import Recipe
-from app.services import ai
+from app.models import PublicRecipe
 from app.services.library import RecipeLibrary
-from app.services.reader import SUPPORTED
+from app.services.reader import MAX_UPLOAD_BYTES, SIZE_LIMITS_MB, UnsupportedFile
 
 log = logging.getLogger(__name__)
 
@@ -29,10 +30,15 @@ async def lifespan(app: FastAPI):
     settings = get_settings()
     library = RecipeLibrary(settings.recipes_dir, settings.data_dir)
     app.state.library = library
+    app.state.uploads = {}
+    app.state.tasks = set()
+    # Files can still be added straight into the recipes folder on the server; the watcher picks them up.
     watcher = asyncio.create_task(library.watch(settings.scan_seconds))
     log.info("Watching %s for recipe files (every %ss)", settings.recipes_dir, settings.scan_seconds)
     yield
     watcher.cancel()
+    for task in app.state.tasks:
+        task.cancel()
     with contextlib.suppress(asyncio.CancelledError):
         await watcher
 
@@ -49,48 +55,110 @@ def health() -> dict:
     return {"status": "ok", "app": "BhojanaMitra"}
 
 
-@app.get("/api/recipes")
-def list_recipes(request: Request) -> list[Recipe]:
+# Recipes are returned without internal details (source file, AI model): see PublicRecipe.
+@app.get("/api/recipes", response_model=list[PublicRecipe])
+def list_recipes(request: Request):
     return _library(request).list_recipes()
 
 
-@app.get("/api/recipes/{recipe_id}")
-def get_recipe(recipe_id: str, request: Request) -> Recipe:
+@app.get("/api/recipes/{recipe_id}", response_model=PublicRecipe)
+def get_recipe(recipe_id: str, request: Request):
     recipe = _library(request).get_recipe(recipe_id)
     if recipe is None:
         raise HTTPException(404, "Recipe not found")
     return recipe
 
 
-@app.get("/api/library")
-def library_status(request: Request) -> dict:
+# ---------- uploads ----------
+# The API returns status and reason codes only; the React UI decides what to say. Where files are
+# stored, which AI read them and raw AI errors stay on the server (they're in the log).
+#
+# Upload view: {id, status, reason, limit_mb, recipes}
+#   status: reading | added | no_recipe | failed | rejected
+#   reason (failed/rejected): read_failed | unsupported_type | empty | too_big (+ limit_mb) | too_many_files
+
+MAX_FILES_PER_UPLOAD = 20
+
+
+@app.get("/api/uploads/rules")
+def upload_rules() -> dict:
+    """What the UI may upload, so it can check files before sending them."""
+    return {"types": SIZE_LIMITS_MB, "max_files": MAX_FILES_PER_UPLOAD}
+
+
+def _uploads(request: Request) -> dict[str, str]:
+    return request.app.state.uploads   # upload id -> file name in the recipes folder
+
+
+def _start_conversion(request: Request, name: str, retry: bool = False) -> None:
+    task = asyncio.create_task(_library(request).convert_now(name, retry_failed=retry))
+    request.app.state.tasks.add(task)               # keep a reference until it finishes
+    task.add_done_callback(request.app.state.tasks.discard)
+
+
+def _upload_view(request: Request, upload_id: str) -> dict:
+    name = _uploads(request).get(upload_id)
+    if name is None:
+        raise HTTPException(404, "Upload not found")
     library = _library(request)
-    return {
-        "folder": str(library.recipes_dir),
-        "supported": sorted(SUPPORTED),
-        "ai_ready": ai.ai_available(),
-        "ai_hint": None if ai.ai_available() else ai.NO_KEY_HINT,
-        "working_on": library.working_on,
-        "last_scan": library.last_scan,
-        "files": [r.model_dump() for r in library.file_records()]
-                 + [{"file": name, "status": "waiting", "recipe_ids": [], "error": None} for name in library.waiting],
-    }
+    state, record = library.file_state(name)
+    view = {"id": upload_id, "status": state, "reason": None, "limit_mb": None, "recipes": []}
+    if state == "converted":
+        view["status"] = "added"
+        recipes = (library.get_recipe(rid) for rid in record.recipe_ids)
+        view["recipes"] = [{"id": r.id, "title": r.title} for r in recipes if r]
+    elif state in ("failed", "unsupported"):
+        view["status"] = "failed"
+        view["reason"] = "read_failed"
+    return view
 
 
-@app.post("/api/library/scan")
-async def scan_now(request: Request) -> dict:
-    """Check the folder right away, and retry files that failed before."""
-    return await _library(request).scan(retry_failed=True)
+def _rejected(file_name: str, reason: str, limit_mb: int | None = None) -> dict:
+    return {"id": None, "file_name": file_name, "status": "rejected", "reason": reason, "limit_mb": limit_mb,
+            "recipes": []}
+
+
+@app.post("/api/uploads")
+async def upload_recipes(request: Request, files: list[UploadFile] = File(...)) -> list[dict]:
+    """Save uploaded recipe files and start reading them. Each file gets its own result."""
+    if len(files) > MAX_FILES_PER_UPLOAD:
+        raise HTTPException(400, {"reason": "too_many_files", "max_files": MAX_FILES_PER_UPLOAD})
+    library = _library(request)
+    results = []
+    for upload in files:
+        file_name = Path(upload.filename or "recipe").name
+        data = await upload.read(MAX_UPLOAD_BYTES + 1)
+        try:
+            name = library.save_upload(file_name, data)
+        except UnsupportedFile as exc:
+            results.append(_rejected(file_name, exc.reason, exc.limit_mb))
+            continue
+        upload_id = uuid.uuid4().hex
+        _uploads(request)[upload_id] = name
+        _start_conversion(request, name)
+        results.append({**_upload_view(request, upload_id), "file_name": file_name})
+    return results
+
+
+@app.get("/api/uploads/{upload_id}")
+def upload_status(upload_id: str, request: Request) -> dict:
+    return _upload_view(request, upload_id)
+
+
+@app.post("/api/uploads/{upload_id}/retry")
+async def retry_upload(upload_id: str, request: Request) -> dict:   # async: it starts a task on the event loop
+    name = _uploads(request).get(upload_id)
+    if name is None:
+        raise HTTPException(404, "Upload not found")
+    _library(request).pending.add(name)   # shows as "reading" straight away
+    _start_conversion(request, name, retry=True)
+    return _upload_view(request, upload_id)
 
 
 # ---------- the React UI (frontend/, built into frontend/dist) ----------
-NOT_BUILT_PAGE = """<!doctype html><meta charset="utf-8"><title>BhojanaMitra</title>
-<body style="font-family:system-ui;background:#fff6e9;color:#3b2416;padding:40px;line-height:1.6">
-<h1 style="color:#c8442b">BhojanaMitra</h1>
-<p>The API is running, but the web UI hasn't been built yet. Either:</p>
-<ul><li>build it once: <code>cd frontend &amp;&amp; npm install &amp;&amp; npm run build</code>, then reload this page, or</li>
-<li>while developing: <code>cd frontend &amp;&amp; npm run dev</code> and open <a href="http://localhost:5174">localhost:5174</a></li></ul>
-</body>"""
+# All pages are React. The backend only serves the built files.
+NOT_BUILT = ("The BhojanaMitra UI isn't built yet. Run `npm install` and `npm run build` in the frontend "
+             "folder, or use `npm run dev` and open http://localhost:5174.")
 
 if (FRONTEND_DIST / "assets").is_dir():
     app.mount("/assets", StaticFiles(directory=FRONTEND_DIST / "assets"), name="assets")
@@ -102,5 +170,5 @@ def spa(path: str):
         raise HTTPException(404)
     index = FRONTEND_DIST / "index.html"
     if not index.exists():
-        return HTMLResponse(NOT_BUILT_PAGE)
+        return PlainTextResponse(NOT_BUILT, status_code=503)
     return FileResponse(index)

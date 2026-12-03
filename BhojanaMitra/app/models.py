@@ -50,6 +50,11 @@ class ExtractedRecipes(BaseModel):
     recipes: list[RecipeDraft]
 
 
+class PublicRecipe(RecipeDraft):
+    """What the API returns: the recipe without internal details (source file, AI model)."""
+    id: str
+
+
 class Recipe(RecipeDraft):
     id: str
     source_file: str        # file name inside the recipes folder

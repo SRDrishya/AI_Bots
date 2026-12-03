@@ -11,7 +11,7 @@ export default function RecipeCard({ recipe, onOpen }) {
       <h3><DietMark diet={recipe.diet} />{recipe.title}</h3>
       <div className="meta">{recipeMeta(recipe)}</div>
       {recipe.description && <div className="meta">{recipe.description}</div>}
-      <div className="from">from {recipe.source_file}</div>
+      {recipe.tags.length > 0 && <div className="from">{recipe.tags.slice(0, 3).join(' · ')}</div>}
     </button>
   )
 }

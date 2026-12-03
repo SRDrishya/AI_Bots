@@ -22,7 +22,13 @@ MAX_PDF_BYTES = 30 * 1024 * 1024
 
 
 class UnsupportedFile(ValueError):
-    """The file can't be sent to the AI (unknown type, empty, or too big)."""
+    """The file can't be sent to the AI. `reason` is a code the UI turns into a message:
+    unsupported_type | empty | too_big (then `limit_mb` is set)."""
+
+    def __init__(self, reason: str, limit_mb: int | None = None):
+        super().__init__(reason if limit_mb is None else f"{reason} (limit {limit_mb} MB)")
+        self.reason = reason
+        self.limit_mb = limit_mb
 
 
 @dataclass
@@ -37,27 +43,38 @@ class SourceContent:
         return self.text is not None
 
 
+MAX_TEXT_BYTES = 1024 * 1024
+
+# Largest allowed file per type, in MB. The upload API returns this table so the UI can check
+# files before sending them; the backend still enforces it.
+SIZE_LIMITS_MB = {
+    suffix: (MAX_TEXT_BYTES if suffix in TEXT_TYPES
+             else MAX_PDF_BYTES if mime == "application/pdf" else MAX_IMAGE_BYTES) // (1024 * 1024)
+    for suffix, mime in SUPPORTED.items()
+}
+MAX_UPLOAD_BYTES = max(SIZE_LIMITS_MB.values()) * 1024 * 1024
+
+
 def is_supported(path: Path) -> bool:
     return path.suffix.lower() in SUPPORTED
 
 
+def check_upload(suffix: str, size: int) -> None:
+    """Raise UnsupportedFile if a file of this type and size can't be read."""
+    if suffix not in SUPPORTED:
+        raise UnsupportedFile("unsupported_type")
+    if size == 0:
+        raise UnsupportedFile("empty")
+    if size > SIZE_LIMITS_MB[suffix] * 1024 * 1024:
+        raise UnsupportedFile("too_big", SIZE_LIMITS_MB[suffix])
+
+
 def read_source(path: Path) -> SourceContent:
     suffix = path.suffix.lower()
-    if suffix not in SUPPORTED:
-        raise UnsupportedFile(f"{suffix or 'Files without an extension'} isn't supported "
-                              f"(use {', '.join(sorted(SUPPORTED))})")
+    check_upload(suffix, path.stat().st_size)
     if suffix in TEXT_TYPES:
         text = path.read_text(encoding="utf-8", errors="replace").strip()
         if not text:
-            raise UnsupportedFile("The file is empty")
+            raise UnsupportedFile("empty")
         return SourceContent(path.name, TEXT_TYPES[suffix], text=text)
-
-    data = path.read_bytes()
-    if not data:
-        raise UnsupportedFile("The file is empty")
-    mime_type = BINARY_TYPES[suffix]
-    limit = MAX_PDF_BYTES if mime_type == "application/pdf" else MAX_IMAGE_BYTES
-    if len(data) > limit:
-        raise UnsupportedFile(f"The file is too big ({len(data) / (1024 * 1024):.1f} MB, "
-                              f"limit {limit // (1024 * 1024)} MB)")
-    return SourceContent(path.name, mime_type, data=data)
+    return SourceContent(path.name, BINARY_TYPES[suffix], data=path.read_bytes())
