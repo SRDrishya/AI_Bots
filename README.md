@@ -33,8 +33,8 @@ This folder contains a small collection of beginner-friendly Python applications
 - A FastAPI backend with a React (Vite) UI. Run it from the SpendLens folder after setting up Google OAuth; see its README for setup.
 
 ### BhojanaMitra
-- A cooking companion: give it the ingredients you have and it suggests recipes, then helps you cook them. Recipe search over saved recipes (RAG), cook-along steps and kitchen timers are being added in parts; the home page and ingredient picker are in place now.
-- Run it from the BhojanaMitra folder with `python -m app`; see its README for setup.
+- A cooking companion: give it the ingredients you have and it suggests recipes, then helps you cook them. Recipe upload (AI reads text, PDFs and photos) and recipe search (dish names, ingredients, or ideas via a local semantic index) are in place; AI answers from the recipes (RAG), cook-along steps and kitchen timers come next.
+- A FastAPI backend with a React (Vite) UI. Run it from the BhojanaMitra folder after building the UI; see its README for setup.
 
 ## Getting Started
 1. Open the project folder you want to use.

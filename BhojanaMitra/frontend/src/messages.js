@@ -1,0 +1,141 @@
+// Every message the user sees about uploads lives here. The backend only sends codes.
+
+export const UPLOAD_MESSAGES = {
+  uploading: () => 'Uploading…',
+  reading: () => 'Reading the recipe…',
+  added: ({ recipes, library }) => {
+    const names = recipes.map((r) => r.title).join(', ')
+    return library === 'shared' ? `Shared with everyone: ${names}` : `Added to your recipes: ${names}`
+  },
+  no_recipe: () => "We couldn't find a recipe in this file.",
+  read_failed: () => "We couldn't read this recipe right now. Please try again in a little while.",
+  unsupported_type: () => "This file type isn't supported. Upload a text file (.txt, .md), a PDF, or a photo (.jpg, .png, .webp).",
+  empty: () => 'The file is empty.',
+  too_big: ({ limit_mb: limitMb }) => `The file is too big. The limit for this type is ${limitMb} MB.`,
+  too_many_files: ({ max_files: maxFiles }) => `Upload up to ${maxFiles} files at a time.`,
+  network: () => "Couldn't reach BhojanaMitra. Check your connection and try again.",
+}
+
+/** The text for one upload item, from its status or (for problems) its reason code. */
+export function uploadMessage(item) {
+  const key = item.reason ?? item.status
+  return (UPLOAD_MESSAGES[key] ?? UPLOAD_MESSAGES.read_failed)(item)
+}
+
+/** 75 -> "1 h 15 min", 45 -> "45 min" */
+export function formatMinutes(minutes) {
+  if (minutes < 60) return `${minutes} min`
+  const hours = Math.floor(minutes / 60)
+  const rest = minutes % 60
+  return rest ? `${hours} h ${rest} min` : `${hours} h`
+}
+
+export const TIME_MESSAGES = {
+  // "stated": the recipe gives its total time. "steps": added up from the step times (at least this long).
+  label: (minutes, source) => (source === 'steps' ? `${formatMinutes(minutes)}+` : formatMinutes(minutes)),
+  tooltip: {
+    stated: 'Total time given in the recipe',
+    steps: 'Added up from the step times. Steps without a time (like chopping) aren’t counted, so allow a little longer.',
+  },
+  screenReader: (minutes, source) =>
+    source === 'steps' ? `At least ${formatMinutes(minutes)}` : `Takes ${formatMinutes(minutes)}`,
+}
+
+export const LOGIN_MESSAGES = {
+  title: 'Sign in to BhojanaMitra',
+  intro: 'Sign in to search recipes and keep your own. Use your mobile number or your Google account.',
+  google: 'Continue with Google',
+  or: 'or use your mobile number',
+  phoneLabel: 'Mobile number',
+  sendCode: 'Send code',
+  sending: 'Sending…',
+  codeLabel: (phone) => `Enter the 6-digit code sent to ${phone}`,
+  verify: 'Verify and sign in',
+  verifying: 'Checking…',
+  changeNumber: 'Use a different number',
+  resend: 'Send a new code',
+  unavailable: 'Sign-in isn’t available right now. Please try again later.',
+  // Firebase error codes -> what the person reads.
+  errors: {
+    'auth/invalid-phone-number': 'That mobile number doesn’t look right. Check it and try again.',
+    'auth/missing-phone-number': 'Enter your mobile number first.',
+    'auth/invalid-verification-code': 'That code isn’t right. Check the SMS and try again.',
+    'auth/missing-verification-code': 'Enter the 6-digit code from the SMS.',
+    'auth/code-expired': 'That code has expired. Send a new one.',
+    'auth/too-many-requests': 'Too many tries. Please wait a few minutes and try again.',
+    'auth/quota-exceeded': 'We can’t send more codes right now. Please try Google, or try again later.',
+    'auth/captcha-check-failed': 'We couldn’t check that you’re not a robot. Please try again.',
+    'auth/popup-closed-by-user': 'The Google window was closed before signing in.',
+    'auth/cancelled-popup-request': 'The Google window was closed before signing in.',
+    'auth/popup-blocked': 'Your browser blocked the Google window. Allow pop-ups for this site and try again.',
+    'auth/network-request-failed': 'Couldn’t connect. Check your internet and try again.',
+    'auth/unauthorized-domain': 'Sign-in isn’t available on this address yet.',
+    'auth/operation-not-allowed': 'This way of signing in isn’t switched on yet.',
+  },
+  fallback: 'Sign-in didn’t work. Please try again.',
+}
+
+export const loginError = (error) => LOGIN_MESSAGES.errors[error?.code] ?? LOGIN_MESSAGES.fallback
+
+export const ACCOUNT_MESSAGES = { myRecipes: 'My recipes', signOut: 'Sign out' }
+
+export const UPLOAD_CHOICE = {
+  question: (count) => `Who should see ${count === 1 ? 'this recipe' : 'these recipes'}?`,
+  private: 'Only me',
+  privateHint: 'Kept in your own recipes',
+  shared: 'Share with everyone',
+  sharedHint: 'Added to the shared library for all users',
+  cancel: 'Cancel',
+}
+
+export const LIBRARY_LABELS = {
+  mine: '🔒 Only you',
+  shared: '🌍 Shared',
+  sharedByMe: '🌍 Shared by you',
+  saved: '⭐ Saved',
+  filters: { all: 'All', uploaded: 'Uploaded by me', saved: 'Saved' },
+  pick: 'Pick a recipe from the list to see it here.',
+  emptyFilter: {
+    uploaded: 'You haven’t uploaded any recipes yet. Use the upload box above.',
+    saved: 'No saved recipes yet. Find one on the home page and tap “Save to My recipes”.',
+  },
+}
+
+export const DIET_FILTER = {
+  label: 'Veg or non-veg',
+  any: 'All',
+  veg: 'Veg',
+  'non-veg': 'Non-veg',
+  emptyList: (diet) => `No ${diet === 'veg' ? 'veg' : 'non-veg'} recipes here.`,
+}
+
+export const SAVE_MESSAGES = {
+  save: '☆ Save to My recipes',
+  saved: '★ Saved to My recipes',
+  unsaveHint: 'Click to remove it from My recipes',
+  failed: 'Couldn’t save that right now. Please try again.',
+}
+
+export const LOAD_RECIPES_FAILED = "Couldn't load your recipes. Please refresh the page."
+
+const quoted = (terms) => terms.map((t) => `“${t}”`).join(', ')
+
+export const SEARCH_MESSAGES = {
+  needTerm: 'Type a dish name or an ingredient first.',
+  searching: 'Looking through your recipes…',
+  failed: "Couldn't search right now. Please try again.",
+  noMatch: (terms, diet = 'any') => diet === 'any'
+    ? `No recipes found for ${quoted(terms)}. Try another dish or ingredient.`
+    : `No ${diet} recipes found for ${quoted(terms)}. Try another dish, or choose “All”.`,
+  addMore: 'Add more recipes in My recipes →',
+  // Heading above the results, by how the search was understood.
+  heading: {
+    dish: (count) => (count === 1 ? 'Here is your recipe' : `${count} recipes with that name`),
+    ingredients: (count) => `${count} recipe${count === 1 ? '' : 's'} you can try with your ingredients`,
+    similar: (count) => `Closest match${count === 1 ? '' : 'es'} in your recipes`,
+  },
+  canMake: 'You have everything',
+  missing: (items) => `Missing: ${items.join(', ')}`,
+  uses: (terms) => `Uses your ${terms.join(', ')}`,
+  open: 'Open recipe →',
+}
