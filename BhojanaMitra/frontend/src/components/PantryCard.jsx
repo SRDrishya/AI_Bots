@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { api } from '../api.js'
 import { SEARCH_MESSAGES } from '../messages.js'
+import DietFilter, { useDietPreference } from './DietFilter.jsx'
 import SearchResults from './SearchResults.jsx'
 
 const QUICK_INGREDIENTS = ['Onion', 'Tomato', 'Rice', 'Potato', 'Paneer', 'Dal', 'Egg', 'Curd']
@@ -16,6 +17,7 @@ export default function PantryCard({ onOpenRecipe }) {
   const [hint, setHint] = useState('')
   const [searchState, setSearchState] = useState('idle')   // idle | searching | done | failed
   const [outcome, setOutcome] = useState(null)   // {mode, results} from the last search
+  const [diet, setDiet] = useDietPreference()     // any | veg | non-veg: only suggest those
   const inputRef = useRef(null)
   const latestSearch = useRef(0)
 
@@ -35,7 +37,7 @@ export default function PantryCard({ onOpenRecipe }) {
     const searchId = ++latestSearch.current   // ignore answers to older searches
     setSearchState('searching')
     try {
-      const found = await api.search(terms)
+      const found = await api.search(terms, diet)
       if (searchId !== latestSearch.current) return
       setOutcome(found)
       setSearchState('done')
@@ -44,13 +46,13 @@ export default function PantryCard({ onOpenRecipe }) {
     }
   }
 
-  // After the first search, keep results in step with the ingredient list.
+  // After the first search, keep results in step with the ingredient list and the veg / non-veg choice.
   useEffect(() => {
     if (searchState === 'idle') return
     if (ingredients.length) runSearch(ingredients)
     else { setOutcome(null); setSearchState('idle') }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ingredients])
+  }, [ingredients, diet])
 
   const onKeyDown = (event) => {
     if (event.key === 'Enter' || event.key === ',') {
@@ -120,11 +122,12 @@ export default function PantryCard({ onOpenRecipe }) {
       <div className="actions">
         <button className="btn btn-primary" onClick={findRecipes}>Find recipes</button>
         <button className="btn btn-ghost" onClick={clear}>Clear</button>
+        <DietFilter value={diet} onChange={setDiet} />
       </div>
 
       {hint && <div className="notice" role="status">{hint}</div>}
       <div aria-live="polite">
-        <SearchResults state={searchState} terms={ingredients} outcome={outcome} onOpenRecipe={onOpenRecipe} />
+        <SearchResults state={searchState} terms={ingredients} diet={diet} outcome={outcome} onOpenRecipe={onOpenRecipe} />
       </div>
     </section>
   )

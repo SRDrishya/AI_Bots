@@ -77,7 +77,7 @@ export const LOGIN_MESSAGES = {
 
 export const loginError = (error) => LOGIN_MESSAGES.errors[error?.code] ?? LOGIN_MESSAGES.fallback
 
-export const ACCOUNT_MESSAGES = { signOut: 'Sign out' }
+export const ACCOUNT_MESSAGES = { myRecipes: 'My recipes', signOut: 'Sign out' }
 
 export const UPLOAD_CHOICE = {
   question: (count) => `Who should see ${count === 1 ? 'this recipe' : 'these recipes'}?`,
@@ -92,8 +92,28 @@ export const LIBRARY_LABELS = {
   mine: '🔒 Only you',
   shared: '🌍 Shared',
   sharedByMe: '🌍 Shared by you',
-  filters: { all: 'All', mine: 'Only mine', shared: 'Shared library' },
-  emptyFilter: { mine: 'You haven’t added any private recipes yet.', shared: 'The shared library is empty.' },
+  saved: '⭐ Saved',
+  filters: { all: 'All', uploaded: 'Uploaded by me', saved: 'Saved' },
+  pick: 'Pick a recipe from the list to see it here.',
+  emptyFilter: {
+    uploaded: 'You haven’t uploaded any recipes yet. Use the upload box above.',
+    saved: 'No saved recipes yet. Find one on the home page and tap “Save to My recipes”.',
+  },
+}
+
+export const DIET_FILTER = {
+  label: 'Veg or non-veg',
+  any: 'All',
+  veg: 'Veg',
+  'non-veg': 'Non-veg',
+  emptyList: (diet) => `No ${diet === 'veg' ? 'veg' : 'non-veg'} recipes here.`,
+}
+
+export const SAVE_MESSAGES = {
+  save: '☆ Save to My recipes',
+  saved: '★ Saved to My recipes',
+  unsaveHint: 'Click to remove it from My recipes',
+  failed: 'Couldn’t save that right now. Please try again.',
 }
 
 export const LOAD_RECIPES_FAILED = "Couldn't load your recipes. Please refresh the page."
@@ -104,7 +124,9 @@ export const SEARCH_MESSAGES = {
   needTerm: 'Type a dish name or an ingredient first.',
   searching: 'Looking through your recipes…',
   failed: "Couldn't search right now. Please try again.",
-  noMatch: (terms) => `No recipes found for ${quoted(terms)}. Try another dish or ingredient.`,
+  noMatch: (terms, diet = 'any') => diet === 'any'
+    ? `No recipes found for ${quoted(terms)}. Try another dish or ingredient.`
+    : `No ${diet} recipes found for ${quoted(terms)}. Try another dish, or choose “All”.`,
   addMore: 'Add more recipes in My recipes →',
   // Heading above the results, by how the search was understood.
   heading: {

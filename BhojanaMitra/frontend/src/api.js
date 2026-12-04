@@ -39,10 +39,14 @@ export const api = {
   me: () => request('/api/me'),
   recipes: () => request('/api/recipes'),
   recipe: (library, id) => request(`/api/recipes/${encodeURIComponent(library)}/${encodeURIComponent(id)}`),
-  /** One search box: dish names, ingredients or an idea. Returns {mode, results}. */
-  search: (terms) => {
+  /** Save a shared recipe to My recipes (saved=true) or take it out (false). Returns the recipe. */
+  setSaved: (id, saved) => request(`/api/saved/${encodeURIComponent(id)}`, { method: saved ? 'PUT' : 'DELETE' }),
+  /** One search box: dish names, ingredients or an idea. diet: 'any' | 'veg' | 'non-veg'.
+   *  Returns {mode, results}. */
+  search: (terms, diet = 'any') => {
     const params = new URLSearchParams()
     terms.forEach((term) => params.append('terms', term))
+    if (diet !== 'any') params.set('diet', diet)
     return request(`/api/search?${params}`)
   },
   uploadRules: () => request('/api/uploads/rules'),

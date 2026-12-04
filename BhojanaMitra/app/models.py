@@ -16,6 +16,14 @@ from typing import Literal
 from pydantic import BaseModel, Field, computed_field, field_validator
 
 Diet = Literal["veg", "egg", "non-veg", "vegan"]
+DietGroup = Literal["veg", "non-veg"]
+# The two groups people filter by: veg (veg, vegan) and non-veg (meat, fish, egg).
+DIET_GROUPS: dict[str, DietGroup] = {"veg": "veg", "vegan": "veg", "egg": "non-veg", "non-veg": "non-veg"}
+
+
+def diet_group(diet: str | None) -> DietGroup | None:
+    """veg / non-veg for filtering; None when the recipe's diet is unknown."""
+    return DIET_GROUPS.get(diet) if diet else None
 
 
 class Ingredient(BaseModel):
@@ -101,6 +109,11 @@ class PublicRecipe(RecipeDraft):
     @property
     def time_source(self) -> TimeSource | None:
         return recipe_time(self)[1]
+
+    @computed_field
+    @property
+    def diet_group(self) -> DietGroup | None:
+        return diet_group(self.diet)
 
 
 class Recipe(RecipeDraft):

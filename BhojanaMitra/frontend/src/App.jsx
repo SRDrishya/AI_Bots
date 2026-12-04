@@ -27,6 +27,12 @@ export default function App() {
   // `have` (from a search) ticks the ingredients you already have.
   const [open, setOpen] = useState(null)
   const openRecipe = (recipe, have = null) => setOpen({ recipe, have })
+  // Bumped when a recipe is saved to / removed from My recipes, so that page reloads its list.
+  const [recipeChanges, setRecipeChanges] = useState(0)
+  const recipeChanged = (recipe) => {
+    setOpen((current) => (current ? { ...current, recipe } : current))
+    setRecipeChanges((n) => n + 1)
+  }
   const { pathname } = useLocation()
 
   useEffect(() => {
@@ -42,13 +48,20 @@ export default function App() {
         <Routes>
           <Route path="/login" element={<LoginPage />} />
           <Route path="/" element={<RequireSignIn><HomePage onOpenRecipe={openRecipe} /></RequireSignIn>} />
-          <Route path="/recipes" element={<RequireSignIn><RecipesPage onOpenRecipe={openRecipe} /></RequireSignIn>} />
+          <Route path="/recipes" element={<RequireSignIn><RecipesPage changes={recipeChanges} /></RequireSignIn>} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </main>
       <footer>BhojanaMitra · cooked with care 🌶️</footer>
 
-      {open && <RecipeDetail recipe={open.recipe} have={open.have} onClose={() => setOpen(null)} />}
+      {open && (
+        <RecipeDetail
+          recipe={open.recipe}
+          have={open.have}
+          onClose={() => setOpen(null)}
+          onRecipeChanged={recipeChanged}
+        />
+      )}
     </>
   )
 }

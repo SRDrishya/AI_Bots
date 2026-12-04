@@ -24,6 +24,11 @@ understands three kinds (`app/services/search.py`), tried in this order:
 | `tomato`, `onion`, `rice` | your ingredients | recipes that use them, with what's missing |
 | `something for breakfast`, `spicy paneer curry` | an idea | the closest recipes from the semantic index |
 
+- The **All / Veg / Non-veg** switch (home page and My recipes) limits suggestions to one group:
+  veg = veg + vegan, non-veg = meat, fish + egg (`DIET_GROUPS` in `app/models.py`; the API takes
+  `diet=veg|non-veg`). Recipes whose diet the AI couldn't tell only show under All. The choice is
+  remembered in the browser. Every recipe shows the green ▣ / red-brown ▲ flag with Veg, Vegan, Egg
+  or Non-veg.
 - A single ingredient like `tomato` is not taken as a dish name, even though "Tomato Rice" contains it.
   Separate chips that together spell a dish name (`Tomato` + `Rice`) do count as that dish.
 - A dish name with ingredients (`tomato rice`, `onion`) shows the dish and checks what you have.
@@ -69,10 +74,12 @@ code `123456`). Real SMS have a free monthly allowance on Firebase, then a small
 | Shared | everyone | `recipes/shared/` | `data/shared/` |
 | Private | only that person | `recipes/users/<user id>/` | `data/users/<user id>/` |
 
-Search and **My recipes** cover the shared library plus your own private recipes. On My recipes,
-each card shows **🔒 Only you**, **🌍 Shared** or **🌍 Shared by you**, with tabs to show all, only
-yours, or only the shared library. A private folder is created the first time someone uploads a
-private recipe. The starter recipes are in the shared library.
+Search covers the shared library plus your own private recipes. **My recipes** (in the menu under
+your name) shows only what's yours: recipes you uploaded (private, or shared by you) and shared
+recipes you saved with **☆ Save to My recipes** in the recipe pop-up. Saved ids are kept per person
+in `data/users/<user id>/saved.json`. Cards show **🔒 Only you**, **🌍 Shared by you** or
+**⭐ Saved**, with tabs for All / Uploaded by me / Saved. A private folder is created the first time
+someone uploads a private recipe. The starter recipes are in the shared library.
 
 ## Adding recipes
 

@@ -1,13 +1,15 @@
 import RecipeLibrary from '../components/RecipeLibrary.jsx'
 
-export default function RecipesPage({ onOpenRecipe }) {
+export default function RecipesPage({ changes }) {
   return (
     <>
       <section className="page-head">
         <h1>My recipes</h1>
-        <p className="intro">Every recipe you&apos;ve added. Upload more and they&apos;ll appear here.</p>
+        <p className="intro">
+          Recipes you&apos;ve uploaded and ones you&apos;ve saved from the shared library.
+        </p>
       </section>
-      <RecipeLibrary onOpenRecipe={onOpenRecipe} />
+      <RecipeLibrary changes={changes} />
     </>
   )
 }

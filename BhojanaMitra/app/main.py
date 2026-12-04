@@ -22,11 +22,12 @@ from fastapi.responses import FileResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 
 from app.config import FRONTEND_DIST, Settings, get_settings
-from app.models import PublicRecipe, Recipe
+from app.models import PublicRecipe, Recipe, diet_group
 from app.services.auth import Authenticator, AuthError, User, firebase_verifier
 from app.services.libraries import Libraries, Space
 from app.services.reader import MAX_UPLOAD_BYTES, SIZE_LIMITS_MB, UnsupportedFile
 from app.services.recipe_index import local_embedder
+from app.services.saved import SavedRecipes
 from app.services.search import search
 
 log = logging.getLogger(__name__)
@@ -49,6 +50,7 @@ async def lifespan(app: FastAPI):
         log.warning("FIREBASE_PROJECT_ID is not set: nobody can sign in. See the README (Sign-in setup).")
     libraries = make_libraries(settings)
     app.state.libraries = libraries
+    app.state.saved = SavedRecipes(libraries.data_root)
     app.state.uploads = {}
     app.state.tasks = set()
     # Load the search model and index the shared recipes in the background, so the first search is quick.
@@ -109,22 +111,32 @@ def me(user: User = Depends(current_user)) -> dict:
 # Recipes are returned without internal details (source file, AI model, who uploaded what), plus:
 #   library: "shared" (everyone sees it) or "mine" (only you)
 #   added_by_me: whether you added it (for shared recipes, whether you shared it)
+#   saved: a shared recipe you saved to My recipes
 
 def _library_name(space: Space) -> str:
     return "shared" if space.is_shared else "mine"
 
 
-def _public(recipe: Recipe, space: Space, user: User) -> dict:
+def _saved_ids(request: Request, user: User) -> set[str]:
+    return request.app.state.saved.ids(user.uid)
+
+
+def _public(recipe: Recipe, space: Space, user: User, saved_ids: set[str]) -> dict:
     data = PublicRecipe.model_validate(recipe, from_attributes=True).model_dump()
     added_by_me = (not space.is_shared) or space.library.uploaded_by(recipe.source_file) == user.uid
-    return data | {"library": _library_name(space), "added_by_me": added_by_me}
+    saved = space.is_shared and recipe.id in saved_ids
+    return data | {"library": _library_name(space), "added_by_me": added_by_me, "saved": saved}
 
 
 @app.get("/api/recipes")
 def list_recipes(request: Request, user: User = Depends(current_user)) -> list[dict]:
-    recipes = [_public(r, space, user) for space in _libraries(request).visible_to(user.uid)
+    """My recipes: what you uploaded (private, or shared by you) and shared recipes you saved.
+    The rest of the shared library is found through search."""
+    saved_ids = _saved_ids(request, user)
+    recipes = [_public(r, space, user, saved_ids) for space in _libraries(request).visible_to(user.uid)
                for r in space.library.list_recipes()]
-    return sorted(recipes, key=lambda r: r["title"].lower())
+    mine = [r for r in recipes if r["added_by_me"] or r["saved"]]
+    return sorted(mine, key=lambda r: r["title"].lower())
 
 
 @app.get("/api/recipes/{library}/{recipe_id}")
@@ -133,28 +145,55 @@ def get_recipe(library: str, recipe_id: str, request: Request, user: User = Depe
         if _library_name(space) == library:
             recipe = space.library.get_recipe(recipe_id)
             if recipe:
-                return _public(recipe, space, user)
+                return _public(recipe, space, user, _saved_ids(request, user))
     raise HTTPException(404, {"reason": "not_found"})
+
+
+def _set_saved(request: Request, recipe_id: str, user: User, saved: bool) -> dict:
+    shared = _libraries(request).shared
+    recipe = shared.library.get_recipe(recipe_id)
+    if recipe is None:   # only shared recipes can be saved; your own are in My recipes already
+        raise HTTPException(404, {"reason": "not_found"})
+    request.app.state.saved.set(user.uid, recipe_id, saved)
+    return _public(recipe, shared, user, _saved_ids(request, user))
+
+
+@app.put("/api/saved/{recipe_id}")
+def save_recipe(recipe_id: str, request: Request, user: User = Depends(current_user)) -> dict:
+    """Save a shared-library recipe to My recipes. Returns the recipe."""
+    return _set_saved(request, recipe_id, user, True)
+
+
+@app.delete("/api/saved/{recipe_id}")
+def unsave_recipe(recipe_id: str, request: Request, user: User = Depends(current_user)) -> dict:
+    """Remove a saved shared recipe from My recipes (it stays in the shared library). Returns the recipe."""
+    return _set_saved(request, recipe_id, user, False)
 
 
 # ---------- search ----------
 
 MAX_SEARCH_TERMS = 30
+DIET_FILTERS = ("veg", "non-veg")
 
 
 @app.get("/api/search")
-def search_recipes(request: Request, terms: list[str] = Query(default=[]),
+def search_recipes(request: Request, terms: list[str] = Query(default=[]), diet: str | None = None,
                    user: User = Depends(current_user)) -> dict:
     """One search box over the shared library and your own recipes: a dish name, your ingredients,
     or an idea. ?terms=tomato rice  or ?terms=tomato&terms=onion.
+    diet=veg (veg, vegan) or diet=non-veg (meat, fish, egg) suggests only those; recipes whose diet
+    is unknown are left out when filtering.
     Returns {mode: dish|ingredients|similar|none, results: [{recipe, matched, have, missing, checked, can_make}]}."""
+    if diet is not None and diet not in DIET_FILTERS:
+        raise HTTPException(400, {"reason": "bad_diet"})
     terms = [t[:80] for t in terms[:MAX_SEARCH_TERMS]]
     spaces = _libraries(request).visible_to(user.uid)
     # The same id can exist in both libraries, so search works on "<library>:<id>" keys.
     keyed: dict[str, tuple[Space, Recipe]] = {}
     for space in spaces:
         for recipe in space.library.list_recipes():
-            keyed[f"{space.key}:{recipe.id}"] = (space, recipe)
+            if diet is None or diet_group(recipe.diet) == diet:
+                keyed[f"{space.key}:{recipe.id}"] = (space, recipe)
     candidates = [recipe.model_copy(update={"id": key}) for key, (_, recipe) in keyed.items()]
 
     def similarity(query: str) -> dict[str, float]:
@@ -166,10 +205,11 @@ def search_recipes(request: Request, terms: list[str] = Query(default=[]),
         return scores
 
     outcome = search(candidates, terms, similarity=similarity)
+    saved_ids = _saved_ids(request, user)
     results = []
     for r in outcome.results:
         space, recipe = keyed[r.recipe.id]
-        results.append({"recipe": _public(recipe, space, user), "matched": r.matched_terms, "have": r.have,
+        results.append({"recipe": _public(recipe, space, user, saved_ids),"matched": r.matched_terms, "have": r.have,
                         "missing": r.missing, "checked": r.checked, "can_make": r.can_make})
     return {"mode": outcome.mode, "results": results}
 

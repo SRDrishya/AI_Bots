@@ -32,13 +32,18 @@ class FakeConverter:
     def __init__(self):
         self.fail = False
 
+    @staticmethod
+    def diet(title):
+        lower = title.lower()
+        return "non-veg" if "chicken" in lower else "egg" if "egg" in lower else "vegan" if "vegan" in lower else "veg"
+
     async def __call__(self, path):
         text = path.read_text(encoding="utf-8")
         if self.fail or "FAIL" in text:
             raise AIError("Gemini quota / rate limit reached")   # internal detail, must not reach the page
         if "NONE" in text:
             return [], "fake-model"
-        return [RecipeDraft(title=line.strip(), description=None, cuisine=None, diet="veg", tags=[], servings=2,
+        return [RecipeDraft(title=line.strip(), description=None, cuisine=None, diet=self.diet(line), tags=[], servings=2,
                             total_minutes=None, ingredients=[Ingredient(name="rice", quantity="1", unit="cup",
                                                                         note=None, optional=False)],
                             steps=[Step(text="Cook.", timer_minutes=10)], notes=None)
@@ -151,8 +156,10 @@ def test_private_recipes_are_only_for_their_owner(client):
 
 def test_shared_recipes_are_for_everyone(client):
     add(client, "sambar.txt", "Drumstick Sambar", visibility="shared")
-    assert titles(client, ALICE) == [("Drumstick Sambar", "shared")]
-    assert titles(client, BOB) == [("Drumstick Sambar", "shared")]
+    assert titles(client, ALICE) == [("Drumstick Sambar", "shared")]   # in My recipes: she shared it
+    assert titles(client, BOB) == []                                  # Bob finds it by searching
+    found = client.get("/api/search", params={"terms": ["sambar"]}, headers=BOB).json()["results"]
+    assert [r["recipe"]["title"] for r in found] == ["Drumstick Sambar"]
     assert (client.recipes_dir / "shared" / "uploads" / "sambar.txt").is_file()
     # who shared it is only told to them, as added_by_me
     alice_view = client.get("/api/recipes/shared/drumstick-sambar", headers=ALICE).json()
@@ -176,6 +183,56 @@ def test_search_covers_shared_and_own_but_not_others(client):
     bob = client.get("/api/search", params={"terms": ["rice"]}, headers=BOB).json()
     assert [r["recipe"]["title"] for r in alice["results"]] == ["Lemon Rice"]
     assert sorted(r["recipe"]["title"] for r in bob["results"]) == ["Lemon Rice", "Tomato Rice"]
+
+
+def test_save_shared_recipe_to_my_recipes(client):
+    add(client, "sambar.txt", "Drumstick Sambar", visibility="shared")
+    saved = client.put("/api/saved/drumstick-sambar", headers=BOB)
+    assert saved.status_code == 200 and saved.json()["saved"] is True
+    assert titles(client, BOB) == [("Drumstick Sambar", "shared")]
+    assert client.get("/api/recipes", headers=BOB).json()[0]["saved"] is True
+    # Saving is per person
+    assert client.get("/api/recipes/shared/drumstick-sambar", headers=ALICE).json()["saved"] is False
+    # Search results say it's saved too
+    found = client.get("/api/search", params={"terms": ["sambar"]}, headers=BOB).json()["results"]
+    assert found[0]["recipe"]["saved"] is True
+    # Saving twice is fine; removing takes it out of My recipes but not the shared library
+    assert client.put("/api/saved/drumstick-sambar", headers=BOB).status_code == 200
+    assert client.delete("/api/saved/drumstick-sambar", headers=BOB).json()["saved"] is False
+    assert titles(client, BOB) == []
+    assert titles(client, ALICE) == [("Drumstick Sambar", "shared")]
+
+
+def test_only_shared_recipes_can_be_saved(client):
+    add(client, "rice.txt", "Tomato Rice", visibility="private")
+    assert client.put("/api/saved/tomato-rice", headers=BOB).status_code == 404   # Alice's private recipe
+    assert client.put("/api/saved/no-such-recipe", headers=ALICE).status_code == 404
+    assert client.put("/api/saved/drumstick-sambar").status_code == 401
+
+
+def test_recipes_carry_veg_or_non_veg(client):
+    add(client, "a.txt", "Tomato Rice\nVegan Lemon Rice\nEgg Fried Rice\nChicken Rice", visibility="private")
+    groups = {r["title"]: r["diet_group"] for r in client.get("/api/recipes", headers=ALICE).json()}
+    assert groups == {"Tomato Rice": "veg", "Vegan Lemon Rice": "veg", "Egg Fried Rice": "non-veg",
+                      "Chicken Rice": "non-veg"}
+
+
+def test_search_can_suggest_only_veg_or_non_veg(client):
+    add(client, "a.txt", "Tomato Rice\nVegan Lemon Rice\nEgg Fried Rice\nChicken Rice", visibility="shared")
+
+    def found(diet=None):
+        params = {"terms": ["rice"]} | ({"diet": diet} if diet else {})
+        return sorted(r["recipe"]["title"] for r in
+                      client.get("/api/search", params=params, headers=BOB).json()["results"])
+
+    assert found() == ["Chicken Rice", "Egg Fried Rice", "Tomato Rice", "Vegan Lemon Rice"]
+    assert found("veg") == ["Tomato Rice", "Vegan Lemon Rice"]
+    assert found("non-veg") == ["Chicken Rice", "Egg Fried Rice"]
+    # A dish search respects it too: no chicken for a vegetarian
+    veg_chicken = client.get("/api/search", params={"terms": ["chicken rice"], "diet": "veg"}, headers=BOB).json()
+    assert all(r["recipe"]["diet_group"] == "veg" for r in veg_chicken["results"])
+    bad = client.get("/api/search", params={"terms": ["rice"], "diet": "fish"}, headers=BOB)
+    assert bad.status_code == 400 and bad.json()["detail"] == {"reason": "bad_diet"}
 
 
 def test_bad_visibility_is_refused(client):

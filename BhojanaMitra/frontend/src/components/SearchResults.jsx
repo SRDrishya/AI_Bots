@@ -1,6 +1,6 @@
 import { Link } from 'react-router-dom'
 import { SEARCH_MESSAGES } from '../messages.js'
-import { DietMark, LibraryLabel, recipeKey } from './RecipeCard.jsx'
+import { DietBadge, LibraryLabel, recipeKey } from './RecipeCard.jsx'
 import { recipeMeta } from './recipeText.js'
 import TimeBadge from './TimeBadge.jsx'
 
@@ -10,8 +10,10 @@ function ResultCard({ result, mode, onOpen }) {
   const yourIngredients = mode === 'dish' ? matched.slice(1) : matched
   return (
     <button type="button" className={`recipe-card result-card ${canMake ? 'can-make' : ''}`} onClick={onOpen}>
-      <h3><DietMark diet={recipe.diet} />{recipe.title}</h3>
-      <div className="card-badges"><TimeBadge recipe={recipe} /><LibraryLabel recipe={recipe} /></div>
+      <h3>{recipe.title}</h3>
+      <div className="card-badges">
+        <DietBadge recipe={recipe} /><TimeBadge recipe={recipe} /><LibraryLabel recipe={recipe} />
+      </div>
       <div className="meta">{recipeMeta(recipe)}</div>
       {recipe.description && mode !== 'ingredients' && <div className="meta">{recipe.description}</div>}
       {yourIngredients.length > 0 && <div className="uses">{SEARCH_MESSAGES.uses(yourIngredients)}</div>}
@@ -24,7 +26,7 @@ function ResultCard({ result, mode, onOpen }) {
 }
 
 /** Results of a search. `state` is idle | searching | done | failed; `outcome` is {mode, results}. */
-export default function SearchResults({ state, terms, outcome, onOpenRecipe }) {
+export default function SearchResults({ state, terms, diet = 'any', outcome, onOpenRecipe }) {
   const results = outcome?.results ?? []
   if (state === 'idle') return null
   if (state === 'searching' && !outcome) return <div className="notice">{SEARCH_MESSAGES.searching}</div>
@@ -32,7 +34,7 @@ export default function SearchResults({ state, terms, outcome, onOpenRecipe }) {
   if (!results.length) {
     return (
       <div className="notice">
-        {SEARCH_MESSAGES.noMatch(terms)} <Link to="/recipes">{SEARCH_MESSAGES.addMore}</Link>
+        {SEARCH_MESSAGES.noMatch(terms, diet)} <Link to="/recipes">{SEARCH_MESSAGES.addMore}</Link>
       </div>
     )
   }
