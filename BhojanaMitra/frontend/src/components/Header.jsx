@@ -76,6 +76,7 @@ export default function Header() {
       {user && (
         <nav>
           <NavLink to="/" end>Find a recipe</NavLink>
+          <NavLink to="/browse">Browse recipes</NavLink>
           <div className="account-area">
             <LiveClock />
             <AccountMenu user={user} onSignOut={handleSignOut} />

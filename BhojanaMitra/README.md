@@ -76,7 +76,8 @@ code `123456`). Real SMS have a free monthly allowance on Firebase, then a small
 
 Search covers the shared library plus your own private recipes. **My recipes** (in the menu under
 your name) shows only what's yours: recipes you uploaded (private, or shared by you) and shared
-recipes you saved with **☆ Save to My recipes** in the recipe pop-up. Saved ids are kept per person
+recipes you saved. **Browse recipes** (`/browse`, `GET /api/recipes?scope=all`) lists everything you
+can see; tap ☆ on a row, or **Save to My recipes** on the recipe, to save it. Saved ids are kept per person
 in `data/users/<user id>/saved.json`. Cards show **🔒 Only you**, **🌍 Shared by you** or
 **⭐ Saved**, with tabs for All / Uploaded by me / Saved. A private folder is created the first time
 someone uploads a private recipe. The starter recipes are in the shared library.

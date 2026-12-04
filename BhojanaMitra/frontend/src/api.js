@@ -37,7 +37,8 @@ async function request(path, options = {}) {
 
 export const api = {
   me: () => request('/api/me'),
-  recipes: () => request('/api/recipes'),
+  /** scope: 'mine' (My recipes) or 'all' (everything you can see, for browsing). */
+  recipes: (scope = 'mine') => request(`/api/recipes?scope=${encodeURIComponent(scope)}`),
   recipe: (library, id) => request(`/api/recipes/${encodeURIComponent(library)}/${encodeURIComponent(id)}`),
   /** Save a shared recipe to My recipes (saved=true) or take it out (false). Returns the recipe. */
   setSaved: (id, saved) => request(`/api/saved/${encodeURIComponent(id)}`, { method: saved ? 'PUT' : 'DELETE' }),

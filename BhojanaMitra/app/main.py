@@ -128,15 +128,22 @@ def _public(recipe: Recipe, space: Space, user: User, saved_ids: set[str]) -> di
     return data | {"library": _library_name(space), "added_by_me": added_by_me, "saved": saved}
 
 
+RECIPE_SCOPES = ("mine", "all")
+
+
 @app.get("/api/recipes")
-def list_recipes(request: Request, user: User = Depends(current_user)) -> list[dict]:
-    """My recipes: what you uploaded (private, or shared by you) and shared recipes you saved.
-    The rest of the shared library is found through search."""
+def list_recipes(request: Request, scope: str = "mine", user: User = Depends(current_user)) -> list[dict]:
+    """scope=mine (default): My recipes - what you uploaded (private, or shared by you) and shared
+    recipes you saved.  scope=all: everything you can see (the shared library plus your own), for
+    browsing and saving."""
+    if scope not in RECIPE_SCOPES:
+        raise HTTPException(400, {"reason": "bad_scope"})
     saved_ids = _saved_ids(request, user)
     recipes = [_public(r, space, user, saved_ids) for space in _libraries(request).visible_to(user.uid)
                for r in space.library.list_recipes()]
-    mine = [r for r in recipes if r["added_by_me"] or r["saved"]]
-    return sorted(mine, key=lambda r: r["title"].lower())
+    if scope == "mine":
+        recipes = [r for r in recipes if r["added_by_me"] or r["saved"]]
+    return sorted(recipes, key=lambda r: r["title"].lower())
 
 
 @app.get("/api/recipes/{library}/{recipe_id}")

@@ -89,7 +89,10 @@ export default function PantryCard({ onOpenRecipe }) {
 
   return (
     <section className="pantry-card" id="pantry">
-      <h2>What would you like to cook?</h2>
+      <div className="pantry-head">
+        <h2>What would you like to cook?</h2>
+        <DietFilter value={diet} onChange={setDiet} />
+      </div>
       <p className="hint">
         Type a dish (like <em>tomato rice</em>) or the ingredients you have. Press Enter or comma after each one.
       </p>
@@ -122,7 +125,6 @@ export default function PantryCard({ onOpenRecipe }) {
       <div className="actions">
         <button className="btn btn-primary" onClick={findRecipes}>Find recipes</button>
         <button className="btn btn-ghost" onClick={clear}>Clear</button>
-        <DietFilter value={diet} onChange={setDiet} />
       </div>
 
       {hint && <div className="notice" role="status">{hint}</div>}

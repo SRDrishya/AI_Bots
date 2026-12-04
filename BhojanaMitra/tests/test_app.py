@@ -101,7 +101,7 @@ def test_health_needs_no_sign_in(client):
 
 def test_pages_are_served(client):
     # Page paths handled by React Router (/login, /recipes) get the same app, so links and refreshes work.
-    for path in ("/", "/login", "/recipes"):
+    for path in ("/", "/login", "/recipes", "/browse"):
         response = client.get(path)
         if (FRONTEND_DIST / "index.html").exists():
             assert response.status_code == 200 and '<div id="root">' in response.text
@@ -183,6 +183,21 @@ def test_search_covers_shared_and_own_but_not_others(client):
     bob = client.get("/api/search", params={"terms": ["rice"]}, headers=BOB).json()
     assert [r["recipe"]["title"] for r in alice["results"]] == ["Lemon Rice"]
     assert sorted(r["recipe"]["title"] for r in bob["results"]) == ["Lemon Rice", "Tomato Rice"]
+
+
+def test_browse_lists_everything_you_can_see(client):
+    add(client, "a.txt", "Lemon Rice", visibility="shared")
+    add(client, "b.txt", "Tomato Rice", visibility="private")
+    add(client, "c.txt", "Curd Rice", visibility="private", headers=BOB)
+
+    def browse(headers):
+        return [(r["title"], r["library"]) for r in
+                client.get("/api/recipes", params={"scope": "all"}, headers=headers).json()]
+
+    assert browse(BOB) == [("Curd Rice", "mine"), ("Lemon Rice", "shared")]   # not Alice's private one
+    assert browse(ALICE) == [("Lemon Rice", "shared"), ("Tomato Rice", "mine")]
+    assert titles(client, BOB) == [("Curd Rice", "mine")]                        # My recipes: only his
+    assert client.get("/api/recipes", params={"scope": "everyone"}, headers=BOB).status_code == 400
 
 
 def test_save_shared_recipe_to_my_recipes(client):

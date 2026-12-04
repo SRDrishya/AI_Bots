@@ -15,7 +15,8 @@ export default function HomePage({ onOpenRecipe }) {
       </section>
       <PantryCard onOpenRecipe={onOpenRecipe} />
       <p className="page-link">
-        Want to add your own recipes or see the ones you saved? <Link to="/recipes">Go to My recipes →</Link>
+        Want to look through everything? <Link to="/browse">Browse all recipes →</Link>
+        {' · '}Your uploads and saved ones are in <Link to="/recipes">My recipes</Link>.
       </p>
       <Roadmap />
     </>

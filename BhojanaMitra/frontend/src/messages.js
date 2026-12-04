@@ -97,8 +97,19 @@ export const LIBRARY_LABELS = {
   pick: 'Pick a recipe from the list to see it here.',
   emptyFilter: {
     uploaded: 'You haven’t uploaded any recipes yet. Use the upload box above.',
-    saved: 'No saved recipes yet. Find one on the home page and tap “Save to My recipes”.',
+    saved: 'No saved recipes yet. Open Browse recipes and tap ☆ on the ones you like.',
   },
+  nothingYet: 'Nothing here yet. Upload your own recipe above, or',
+  goBrowse: 'browse the recipe collection and save the ones you like →',
+}
+
+export const BROWSE_MESSAGES = {
+  title: 'Browse recipes',
+  intro: 'Every recipe in the collection. Tap ☆ to save one to My recipes.',
+  nothing: 'There are no recipes in the collection yet.',
+  namePlaceholder: 'Filter by name…',
+  noName: (text) => `No recipe names contain “${text}”.`,
+  count: (n) => `${n} recipe${n === 1 ? '' : 's'}`,
 }
 
 export const DIET_FILTER = {
@@ -113,6 +124,8 @@ export const SAVE_MESSAGES = {
   save: '☆ Save to My recipes',
   saved: '★ Saved to My recipes',
   unsaveHint: 'Click to remove it from My recipes',
+  saveShort: 'Save to My recipes',
+  removeShort: 'Remove from My recipes',
   failed: 'Couldn’t save that right now. Please try again.',
 }
 

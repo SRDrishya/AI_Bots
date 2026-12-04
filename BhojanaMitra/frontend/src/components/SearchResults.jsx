@@ -10,10 +10,11 @@ function ResultCard({ result, mode, onOpen }) {
   const yourIngredients = mode === 'dish' ? matched.slice(1) : matched
   return (
     <button type="button" className={`recipe-card result-card ${canMake ? 'can-make' : ''}`} onClick={onOpen}>
-      <h3>{recipe.title}</h3>
-      <div className="card-badges">
-        <DietBadge recipe={recipe} /><TimeBadge recipe={recipe} /><LibraryLabel recipe={recipe} />
+      <div className="title-line">
+        <h3>{recipe.title}</h3>
+        <DietBadge recipe={recipe} />
       </div>
+      <div className="card-badges"><TimeBadge recipe={recipe} /><LibraryLabel recipe={recipe} /></div>
       <div className="meta">{recipeMeta(recipe)}</div>
       {recipe.description && mode !== 'ingredients' && <div className="meta">{recipe.description}</div>}
       {yourIngredients.length > 0 && <div className="uses">{SEARCH_MESSAGES.uses(yourIngredients)}</div>}
