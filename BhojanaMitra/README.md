@@ -9,8 +9,8 @@ The app is built in parts. Recipe search is one part, not the whole app:
 |------|--------------|--------|
 | Recipe library | Upload recipe files (text, PDF, photos); AI converts them into structured recipes | Ready |
 | Recipe search | One box for a dish name, your ingredients, or an idea; semantic index (RAG retrieval) | Ready |
-| Ask about recipes (RAG answers) | AI answers questions from the retrieved recipes ("what can I use instead of curd here?") | Next |
-| Cook along | Shows one step at a time while you cook | Later |
+| Ask about recipes (RAG answers) | Instant answers from ready-made Q&A for each recipe and a kitchen guide ("what can I use instead of curd?"); no AI while you wait | Ready |
+| Cook along | Shows one step at a time while you cook | Next |
 | Kitchen timers | Timers started from recipe steps, several at once | Later |
 
 ## Finding recipes
@@ -44,6 +44,54 @@ understands three kinds (`app/services/search.py`), tried in this order:
   instead of random recipes. New or changed recipes are embedded automatically.
 - Known gap: regional names that aren't in the recipe (`thakkali sadam` for tomato rice) aren't
   found yet. That needs the converter to record other names for each dish, or a multilingual model.
+
+## Asking about recipes
+
+Asking is free for everyone, unlimited and instant: **no AI runs while someone waits**. Answers come
+from ready-made questions and answers (`app/services/faq.py`), found with the same small local
+search model as recipe search (the retrieval part of RAG). Two ways in, both in English:
+
+- **Ask about this recipe**: a button at the end of every recipe (pop-up and side panel).
+- **Ask** (`/ask`, in the top menu): any cooking question; the All / Veg / Non-veg switch applies.
+
+Where answers come from:
+
+| Kind | Written by | When | Label on the page |
+|---|---|---|---|
+| Recipe facts | code, from the recipe | always up to date | 📖 From the recipe |
+| For N people | code: amounts scaled from the recipe's servings | when asked | 📖 Worked out from the recipe |
+| Recipe tips | AI (Gemini only), **once per recipe**, in the background | soon after a recipe is added or changed | 💡 Kitchen tip, not from the recipe itself |
+| Kitchen knowledge | the Markdown files in `knowledge/` | whenever a file changes | 💡 General kitchen tip |
+| Recipe ideas | the recipe search ("what can I make with rava?") | when asked | links to the recipes |
+
+- **Recipe facts**: total time, servings, ingredients, how much of each, steps, cooking times,
+  optional ingredients, veg / non-veg, the recipe's own notes.
+- **Recipe tips**: 6-8 questions people often ask (substitutes, without onion, less spicy, storing,
+  common mistakes, what to serve with), each with two other wordings. Stored in
+  `data/<library>/faq/<recipe id>.json` and written again only when the recipe changes (or
+  `TIP_VERSION` goes up). One recipe at a time, every `TIP_SECONDS` (60); if Gemini is busy or the
+  free allowance runs out it tries again 30 minutes later. Claude is never used for this, so it costs
+  nothing. Without a Gemini key everything else still works.
+- **Kitchen knowledge**: `knowledge/*.md`, a starter set of substitutes, fixes, storage and basics.
+  Each `## ` heading is a question (other wordings after ` | `) and the text below is the answer. Add
+  or edit files any time.
+- **Matching**: the question is compared with the stored questions (question to question). While a
+  recipe is being talked about (open, named, or the last answer's), the dish name is read as "it" on
+  both sides, so "what goes with it?" finds "What goes with Tomato Rice?". An answer needs a
+  similarity of 0.78 (`ANSWER_MIN` in `app/services/ask.py`, measured: rewordings score 0.80-0.99,
+  unrelated questions at most 0.62). Close misses are offered as questions to tap.
+- **No answer yet**: the page says so and offers the closest questions. The question is added to
+  `data/unanswered.jsonl` (question, recipe, time; no user id): good questions to answer in
+  `knowledge/`.
+
+Chats are saved per person in `data/users/<user id>/chats.json` (100 chats, 60 messages each; older
+ones are dropped), listed on the Ask page, and can be deleted there. There's one chat per recipe;
+asking about that recipe again continues it.
+
+`POST /api/ask` `{question, chat_id?, recipe?: {library, id}, diet?}` returns the whole chat;
+`GET /api/ask/questions[?library=&recipe_id=]` gives questions to start with; `GET /api/chats`,
+`GET /api/chats/{id}`, `GET /api/chats/for-recipe/{library}/{id}`, `DELETE /api/chats/{id}`. Errors
+are reason codes (`empty_question`, `question_too_long`, `bad_diet`, `not_found`).
 
 ## Signing in
 
@@ -201,19 +249,25 @@ app/
     libraries.py        the shared library and one private library per person
     library.py          one library: watches its folder, keeps converted recipes in sync
     search.py           one search box: dish names, ingredients, ideas
+    ask.py              Ask: finds the best stored answer, scaling, recipe ideas, unanswered questions
+    faq.py              the ready-made questions and answers: recipe facts, AI tips, knowledge files
+    chats.py            each person's saved questions and answers
+    saved.py            shared recipes each person saved
     recipe_index.py     semantic index over the recipes (local embeddings)
     converter.py        the AI prompt that turns a file into recipes
     reader.py           reads text / PDF / image files for the AI
     ai.py               Gemini first, Claude as fallback
     gemini.py, claude.py
 recipes/                recipe files: shared/ and users/<user id>/
+knowledge/              general kitchen questions and answers for Ask (Markdown)
 data/                   converted recipes and search indexes, same layout (generated, not in git)
 frontend/               React UI (Vite + React Router)
-  src/App.jsx           routes: /login, / (find a recipe), /recipes (my recipes); sign-in required
-  src/pages/            LoginPage, HomePage (search + roadmap), RecipesPage (upload + recipes)
+  src/App.jsx           routes: /login, / (find a recipe), /browse, /ask, /recipes (my recipes); sign-in required
+  src/pages/            LoginPage, HomePage (search + roadmap), BrowsePage, AskPage, RecipesPage
   src/firebase.js, src/auth.jsx   Firebase sign-in and who is signed in
   src/components/       Header, PantryCard (search box), SearchResults, RecipeLibrary, UploadRecipes,
-                        RecipeCard, RecipeDetail, Roadmap, TimeBadge, LiveClock
+                        RecipeCard, RecipeView, RecipeDetail, AskChat, RecipeAsk, DietFilter, Roadmap,
+                        TimeBadge, LiveClock
   src/api.js            calls to the backend
   src/styles.css        kitchen colour palette
 tests/

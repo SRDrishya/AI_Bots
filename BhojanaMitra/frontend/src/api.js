@@ -50,6 +50,28 @@ export const api = {
     if (diet !== 'any') params.set('diet', diet)
     return request(`/api/search?${params}`)
   },
+  /** Ask a cooking question. {question, chatId?, recipe?: {library, id}, diet?}. Returns the whole chat. */
+  ask: ({ question, chatId = null, recipe = null, diet = 'any' }) => request('/api/ask', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      question,
+      chat_id: chatId,
+      recipe: recipe ? { library: recipe.library, id: recipe.id } : null,
+      diet: diet === 'any' ? null : diet,
+    }),
+  }),
+  /** A few questions to start with: for one recipe ({library, id}) or general ones. */
+  askQuestions: (recipe = null) => request(recipe
+    ? `/api/ask/questions?library=${encodeURIComponent(recipe.library)}&recipe_id=${encodeURIComponent(recipe.id)}`
+    : '/api/ask/questions'),
+  /** Your saved chats, most recent first (summaries, no messages). */
+  chats: () => request('/api/chats'),
+  chat: (id) => request(`/api/chats/${encodeURIComponent(id)}`),
+  /** Your chat about one recipe, or null. */
+  recipeChat: (library, id) =>
+    request(`/api/chats/for-recipe/${encodeURIComponent(library)}/${encodeURIComponent(id)}`),
+  deleteChat: (id) => request(`/api/chats/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   uploadRules: () => request('/api/uploads/rules'),
   /** visibility: 'private' (only me) or 'shared' (everyone). */
   upload: (files, visibility) => {

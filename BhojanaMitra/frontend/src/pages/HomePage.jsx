@@ -17,6 +17,8 @@ export default function HomePage({ onOpenRecipe }) {
       <p className="page-link">
         Want to look through everything? <Link to="/browse">Browse all recipes →</Link>
         {' · '}Your uploads and saved ones are in <Link to="/recipes">My recipes</Link>.
+        <br />
+        Have a cooking question? <Link to="/ask">Ask BhojanaMitra →</Link>
       </p>
       <Roadmap />
     </>

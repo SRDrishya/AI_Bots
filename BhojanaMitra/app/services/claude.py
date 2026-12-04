@@ -1,4 +1,4 @@
-"""Claude backend: reads a recipe file (text, PDF or image) and returns structured JSON."""
+"""Claude backend: reads a recipe file (text, PDF or image) or answers a question, as structured JSON."""
 from __future__ import annotations
 
 import base64
@@ -60,27 +60,35 @@ def _wrap(exc: Exception, model: str) -> AIError:
 
 
 async def extract_json(*, api_key: str, model: str, source: SourceContent, prompt: str, schema: type[T]) -> T:
+    """Reads a recipe file."""
+    content = [_source_block(source), {"type": "text", "text": prompt}]
+    return await parse_json(api_key=api_key, model=model, content=content, schema=schema)
+
+
+async def parse_json(*, api_key: str, model: str, content: list[dict], schema: type[T],
+                     max_tokens: int = MAX_TOKENS, effort: str = EFFORT, timeout: float = TIMEOUT) -> T:
+    """Any request with JSON output in `schema`."""
     import anthropic
 
     extra = {"betas": [_FALLBACK_BETA], "fallbacks": "default"} if model in _FALLBACK_MODELS else {}
     try:
         response = await _client(api_key).beta.messages.parse(
             model=model,
-            max_tokens=MAX_TOKENS,
-            messages=[{"role": "user", "content": [_source_block(source), {"type": "text", "text": prompt}]}],
+            max_tokens=max_tokens,
+            messages=[{"role": "user", "content": content}],
             output_format=schema,
-            output_config={"effort": EFFORT},
-            timeout=TIMEOUT,
+            output_config={"effort": effort},
+            timeout=timeout,
             **extra,
         )
     except anthropic.AnthropicError as exc:
         raise _wrap(exc, model) from exc
     except ValueError as exc:  # output didn't validate against the schema
-        raise AIError("Claude returned JSON that didn't match the recipe format") from exc
+        raise AIError("Claude returned JSON that didn't match the expected format") from exc
     if response.stop_reason == "refusal":
-        raise AIError("Claude declined to read this file")
+        raise AIError("Claude declined the request")
     if response.stop_reason == "max_tokens":
-        raise AIError("Claude's answer was cut off (file too long)")
+        raise AIError("Claude's answer was cut off (too long)")
     parsed = response.parsed_output
     if not isinstance(parsed, schema):
         raise AIError("Claude returned an empty response")

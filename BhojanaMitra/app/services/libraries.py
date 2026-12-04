@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Literal
 
 from app.services.auth import UID_PATTERN
+from app.services.faq import FaqBank
 from app.services.library import RecipeLibrary
 from app.services.recipe_index import EmbedFn, RecipeIndex
 
@@ -30,6 +31,7 @@ class Space:
     key: str                  # "shared" or "users/<uid>": the folder under recipes/ and data/
     library: RecipeLibrary
     index: RecipeIndex
+    faq: FaqBank              # ready-made questions and answers for its recipes (Ask)
 
     @property
     def is_shared(self) -> bool:
@@ -49,7 +51,7 @@ class Libraries:
         if key not in self._spaces:
             library = RecipeLibrary(self.recipes_root / key, self.data_root / key, **self.library_options)
             index = RecipeIndex(self.data_root / key / "index.json", self.embed)
-            self._spaces[key] = Space(key, library, index)
+            self._spaces[key] = Space(key, library, index, FaqBank(self.data_root / key, self.embed))
         return self._spaces[key]
 
     @staticmethod

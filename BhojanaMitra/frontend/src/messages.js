@@ -152,3 +152,49 @@ export const SEARCH_MESSAGES = {
   uses: (terms) => `Uses your ${terms.join(', ')}`,
   open: 'Open recipe →',
 }
+
+export const ASK_MESSAGES = {
+  nav: 'Ask',
+  title: 'Ask BhojanaMitra',
+  intro: 'Ask about a recipe, an ingredient or a kitchen problem. Answers are instant.',
+  aboutRecipe: '💬 Ask about this recipe',
+  aboutRecipeHint: 'Your questions are kept on the Ask page.',
+  placeholder: 'e.g. What can I use instead of tamarind?',
+  recipePlaceholder: 'e.g. Can I make it for 6 people?',
+  send: 'Ask',
+  thinking: 'Looking it up…',
+  newChat: '＋ New question',
+  newTitle: 'New question',
+  history: 'Your questions',
+  noHistory: 'Nothing asked yet. Your questions and answers will be kept here.',
+  aboutLabel: 'About',
+  questions: (n) => `${n} question${n === 1 ? '' : 's'}`,
+  deleteChat: 'Delete this chat',
+  confirmDelete: 'Delete this chat? This can’t be undone.',
+  start: 'Ask your first question below, or tap one of these:',
+  // Where an answer comes from, by its kind.
+  source: {
+    recipe: '📖 From the recipe',
+    scaled: '📖 Worked out from the recipe',
+    tip: '💡 Kitchen tip, not from the recipe itself',
+    general: '💡 General kitchen tip',
+  },
+  answering: (question) => `Answering: “${question}”`,
+  suggest: 'Here are some recipes you could make:',
+  needRecipe: 'Which recipe? Ask like “Tomato Rice for 6 people”, or ask from inside the recipe.',
+  unanswered: 'I don’t have an answer to that yet. I’ve noted your question so an answer can be added.',
+  tryThese: 'Maybe one of these helps:',
+  related: 'People also ask:',
+  fromRecipes: 'Recipe',
+  loadFailed: 'Couldn’t load your chats. Please refresh the page.',
+  errors: {
+    empty_question: 'Type a question first.',
+    question_too_long: 'That question is too long. Please keep it shorter.',
+    not_found: 'That recipe or chat isn’t available any more.',
+    network: 'Couldn’t reach BhojanaMitra. Check your connection and try again.',
+  },
+  fallbackError: 'Something went wrong. Please try again.',
+  retry: 'Try again',
+}
+
+export const askError = (error) => ASK_MESSAGES.errors[error?.detail?.reason] ?? ASK_MESSAGES.fallbackError

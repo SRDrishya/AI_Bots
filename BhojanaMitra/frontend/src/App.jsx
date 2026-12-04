@@ -3,6 +3,7 @@ import { Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import { useAuth } from './auth.jsx'
 import Header from './components/Header.jsx'
 import RecipeDetail from './components/RecipeDetail.jsx'
+import AskPage from './pages/AskPage.jsx'
 import BrowsePage from './pages/BrowsePage.jsx'
 import HomePage from './pages/HomePage.jsx'
 import LoginPage from './pages/LoginPage.jsx'
@@ -12,6 +13,7 @@ const PAGE_TITLES = {
   '/': 'BhojanaMitra · your friend in the kitchen',
   '/recipes': 'My recipes · BhojanaMitra',
   '/browse': 'Browse recipes · BhojanaMitra',
+  '/ask': 'Ask · BhojanaMitra',
   '/login': 'Sign in · BhojanaMitra',
 }
 
@@ -51,6 +53,7 @@ export default function App() {
           <Route path="/login" element={<LoginPage />} />
           <Route path="/" element={<RequireSignIn><HomePage onOpenRecipe={openRecipe} /></RequireSignIn>} />
           <Route path="/browse" element={<RequireSignIn><BrowsePage changes={recipeChanges} /></RequireSignIn>} />
+          <Route path="/ask" element={<RequireSignIn><AskPage onOpenRecipe={openRecipe} /></RequireSignIn>} />
           <Route path="/recipes" element={<RequireSignIn><RecipesPage changes={recipeChanges} /></RequireSignIn>} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>

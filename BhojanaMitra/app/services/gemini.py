@@ -44,26 +44,36 @@ def _classify(exc: Exception) -> tuple[bool, str]:
 
 async def extract_json(*, api_key: str, models: list[str], source: SourceContent, prompt: str,
                        schema: type[T]) -> tuple[T, str]:
-    """-> (parsed result, model that produced it)"""
+    """Reads a recipe file. -> (parsed result, model that produced it)"""
     from google.genai import types
 
     if source.is_text:
         contents = [f'<recipe_file name="{source.file_name}">\n{source.text}\n</recipe_file>', prompt]
     else:
         contents = [types.Part.from_bytes(data=source.data, mime_type=source.mime_type), prompt]
+    return await generate_json(api_key=api_key, models=models, contents=contents, schema=schema)
+
+
+async def generate_json(*, api_key: str, models: list[str], contents: list, schema: type[T],
+                        temperature: float = 0.1, timeout: float = TIMEOUT,
+                        retry_main: bool = True) -> tuple[T, str]:
+    """Any request with JSON output in `schema`. -> (parsed result, model that produced it)
+    retry_main=False skips the pause-and-retry on the main model (for answers people wait on)."""
+    from google.genai import types
+
     config = types.GenerateContentConfig(response_mime_type="application/json", response_schema=schema,
-                                         temperature=0.1)
+                                         temperature=temperature)
     last_error = "Gemini failed"
     # The main model gets a second try after a short pause before falling back: an overloaded
-    # main model is usually back within seconds and reads recipes better than the lite fallback.
-    attempts = [models[0], models[0], *models[1:]] if models else []
+    # main model is usually back within seconds and does better than the lite fallback.
+    attempts = [models[0], models[0], *models[1:]] if models and retry_main else list(models)
     for number, model in enumerate(attempts):
-        if number == 1:
+        if number == 1 and retry_main:
             await asyncio.sleep(RETRY_PAUSE)
         try:
             response = await asyncio.wait_for(
                 _client(api_key).aio.models.generate_content(model=model, contents=contents, config=config),
-                timeout=TIMEOUT,
+                timeout=timeout,
             )
         except asyncio.TimeoutError:
             last_error = "Gemini timed out"
@@ -80,7 +90,7 @@ async def extract_json(*, api_key: str, models: list[str], source: SourceContent
             try:
                 return schema.model_validate_json(response.text), model
             except ValueError:
-                last_error = "Gemini returned JSON that didn't match the recipe format"
+                last_error = "Gemini returned JSON that didn't match the expected format"
                 continue
         last_error = "Gemini returned an empty response"
     raise AIError(last_error)

@@ -540,3 +540,75 @@ nav .account-menu a.menu-link.active { background: #fdf3e1; color: var(--chilli)
 .choice span { font-size: 0.85rem; color: var(--clove-soft); }
 .choice.private:hover { border-color: #5b3a7a; }
 .choice.shared:hover { border-color: var(--curry-leaf); }
+
+/* Ask: questions and answers */
+.link-btn {
+  border: none; background: none; padding: 0; font: inherit; font-weight: 600; color: var(--chilli);
+  cursor: pointer; text-decoration: underline; text-underline-offset: 3px;
+}
+.ask-chat { display: flex; flex-direction: column; gap: 12px; }
+.ask-messages { display: flex; flex-direction: column; gap: 10px; overflow-y: auto; }
+.bubble { max-width: 88%; padding: 10px 14px; border-radius: 16px; line-height: 1.5; }
+.bubble p { margin: 0; white-space: pre-line; }
+.bubble.user {
+  align-self: flex-end; background: var(--chilli); color: var(--paper); border-bottom-right-radius: 4px;
+}
+.bubble.assistant {
+  align-self: flex-start; background: #fff; border: 2px solid var(--border); border-bottom-left-radius: 4px;
+}
+.bubble.thinking p { color: var(--clove-soft); font-style: italic; }
+.answer-text.muted { color: var(--clove-soft); font-style: italic; }
+.answer-source {
+  display: inline-block; margin-bottom: 6px; padding: 1px 10px; border-radius: 999px; font-size: 0.78rem;
+  font-weight: 700; background: var(--curry-leaf-soft); color: var(--curry-leaf);
+}
+.answer-source.tip, .answer-source.general { background: #fff4d6; color: var(--cinnamon); }
+.answer-matched { font-size: 0.8rem; color: var(--clove-soft); margin-bottom: 4px; }
+.answer-recipes { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 10px; font-size: 0.85rem; }
+.answer-recipes > span:first-child { color: var(--clove-soft); font-weight: 600; }
+.recipe-chip {
+  font: inherit; font-size: 0.85rem; font-weight: 600; padding: 3px 10px; border-radius: 999px;
+  border: 1px solid var(--border); background: var(--curry-leaf-soft); color: var(--curry-leaf);
+}
+button.recipe-chip { cursor: pointer; }
+button.recipe-chip:hover { border-color: var(--curry-leaf); }
+.question-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; }
+.ask-messages > .question-chips { margin-top: 0; }
+.question-chips-label { width: 100%; font-size: 0.8rem; font-weight: 600; color: var(--clove-soft); }
+.question-chips button {
+  font: inherit; font-size: 0.88rem; text-align: left; padding: 6px 12px; border-radius: 999px; cursor: pointer;
+  border: 1px dashed var(--saffron); background: #fffaf1; color: var(--cinnamon);
+}
+.question-chips button:hover { background: #fdebd0; }
+.question-chips button:disabled { opacity: 0.6; cursor: progress; }
+.ask-error { margin-top: 0; }
+.ask-form { display: flex; gap: 10px; align-items: flex-end; }
+.ask-form textarea {
+  flex: 1; resize: vertical; min-height: 48px; font: inherit; padding: 10px 12px; border-radius: 12px;
+  border: 2px solid var(--border); background: #fffaf1; color: var(--clove);
+}
+.ask-form textarea:focus { outline: none; border-color: var(--chilli); }
+.ask-form .btn { padding: 12px 20px; }
+
+/* Inside a recipe */
+.ask-open { margin-top: 22px; }
+.recipe-ask { margin-top: 22px; padding-top: 4px; border-top: 2px dashed var(--border); }
+.recipe-ask .ask-messages { max-height: 340px; }
+.ask-hint { margin: 8px 0 0; font-size: 0.82rem; color: var(--clove-soft); }
+
+/* Ask page */
+.new-chat { width: 100%; }
+.history-title { margin: 18px 0 0; font-size: 1rem; color: var(--cinnamon); }
+.chat-list .row-title { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chat-meta { font-size: 0.8rem; color: var(--clove-soft); }
+.chat-delete { font-size: 1.2rem; }
+.ask-panel { padding: 18px 22px 22px; }
+.ask-panel-head {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px 12px; flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+.ask-panel-head h2 { margin: 0; font-family: Georgia, serif; font-size: 1.3rem; color: var(--cinnamon); }
+.ask-about { font-size: 0.9rem; font-family: "Segoe UI", system-ui, sans-serif; color: var(--clove-soft); }
+.ask-start { margin: 0 0 10px; color: var(--clove-soft); }
+.ask-panel .ask-messages { max-height: calc(100vh - 360px); min-height: 160px; }
+@media (max-width: 860px) { .ask-panel .ask-messages { max-height: 60vh; } }

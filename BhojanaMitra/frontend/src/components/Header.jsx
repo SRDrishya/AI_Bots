@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, NavLink, useNavigate } from 'react-router-dom'
 import { displayName, useAuth } from '../auth.jsx'
-import { ACCOUNT_MESSAGES } from '../messages.js'
+import { ACCOUNT_MESSAGES, ASK_MESSAGES } from '../messages.js'
 import LiveClock from './LiveClock.jsx'
 
 /** "Priya Kumar" -> "PK"; '' for no name (phone sign-in). */
@@ -77,6 +77,7 @@ export default function Header() {
         <nav>
           <NavLink to="/" end>Find a recipe</NavLink>
           <NavLink to="/browse">Browse recipes</NavLink>
+          <NavLink to="/ask">💬 {ASK_MESSAGES.nav}</NavLink>
           <div className="account-area">
             <LiveClock />
             <AccountMenu user={user} onSignOut={handleSignOut} />

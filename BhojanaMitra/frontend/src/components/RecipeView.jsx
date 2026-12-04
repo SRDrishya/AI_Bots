@@ -3,6 +3,7 @@ import { api } from '../api.js'
 import { SAVE_MESSAGES } from '../messages.js'
 import { recipeMeta } from './recipeText.js'
 import { DietBadge, LibraryLabel } from './RecipeCard.jsx'
+import RecipeAsk from './RecipeAsk.jsx'
 import TimeBadge from './TimeBadge.jsx'
 
 /** Save a shared recipe to My recipes, or take it out again. Your own recipes are there already. */
@@ -97,6 +98,8 @@ export default function RecipeView({ recipe, have = null, onRecipeChanged, headE
             <div className="notes-box">{recipe.notes}</div>
           </>
         )}
+
+        <RecipeAsk recipe={recipe} />
       </div>
     </>
   )
