@@ -97,8 +97,19 @@ export const LIBRARY_LABELS = {
   pick: 'Pick a recipe from the list to see it here.',
   emptyFilter: {
     uploaded: 'You haven’t uploaded any recipes yet. Use the upload box above.',
-    saved: 'No saved recipes yet. Find one on the home page and tap “Save to My recipes”.',
+    saved: 'No saved recipes yet. Open Browse recipes and tap ☆ on the ones you like.',
   },
+  nothingYet: 'Nothing here yet. Upload your own recipe above, or',
+  goBrowse: 'browse the recipe collection and save the ones you like →',
+}
+
+export const BROWSE_MESSAGES = {
+  title: 'Browse recipes',
+  intro: 'Every recipe in the collection. Tap ☆ to save one to My recipes.',
+  nothing: 'There are no recipes in the collection yet.',
+  namePlaceholder: 'Filter by name…',
+  noName: (text) => `No recipe names contain “${text}”.`,
+  count: (n) => `${n} recipe${n === 1 ? '' : 's'}`,
 }
 
 export const DIET_FILTER = {
@@ -113,6 +124,8 @@ export const SAVE_MESSAGES = {
   save: '☆ Save to My recipes',
   saved: '★ Saved to My recipes',
   unsaveHint: 'Click to remove it from My recipes',
+  saveShort: 'Save to My recipes',
+  removeShort: 'Remove from My recipes',
   failed: 'Couldn’t save that right now. Please try again.',
 }
 
@@ -139,3 +152,88 @@ export const SEARCH_MESSAGES = {
   uses: (terms) => `Uses your ${terms.join(', ')}`,
   open: 'Open recipe →',
 }
+
+export const ASK_MESSAGES = {
+  nav: 'Ask',
+  title: 'Ask BhojanaMitra',
+  intro: 'Ask about a recipe, an ingredient or a kitchen problem. Answers are instant.',
+  aboutRecipe: '💬 Ask about this recipe',
+  placeholder: 'e.g. What can I use instead of tamarind?',
+  recipePlaceholder: 'e.g. Can I make it for 6 people?',
+  send: 'Ask',
+  thinking: 'Looking it up…',
+  newChat: '＋ New',
+  backToChat: '← Back',
+  close: 'Close the chat',
+  history: '🗂 Chats',
+  noHistory: 'Nothing asked yet. Your questions and answers will be kept here.',
+  aboutLabel: 'About',
+  questions: (n) => `${n} question${n === 1 ? '' : 's'}`,
+  deleteChat: 'Delete this chat',
+  confirmDelete: 'Delete this chat? This can’t be undone.',
+  start: 'Hi! Ask me about a recipe, an ingredient or a kitchen problem. Or tap one of these:',
+  startRecipe: 'Ask me anything about this recipe. Or tap one of these:',
+  // Where an answer comes from, by its kind.
+  source: {
+    recipe: '📖 From the recipe',
+    scaled: '📖 Worked out from the recipe',
+    tip: '💡 Kitchen tip, not from the recipe itself',
+    general: '💡 General kitchen tip',
+    ai: '✨ New answer, not checked by our team yet',
+  },
+  offTopic: 'I can only help with cooking and food. Try asking about a recipe, an ingredient or a kitchen problem.',
+  helpful: 'Did this help?',
+  thanks: 'Thanks for telling us!',
+  yes: 'Yes, this helped',
+  no: 'No, this didn’t help',
+  answering: (question) => `Answering: “${question}”`,
+  suggest: 'Here are some recipes you could make:',
+  needRecipe: 'Which recipe? Ask like “Tomato Rice for 6 people”, or ask from inside the recipe.',
+  unanswered: 'I can’t answer that right now. I’ve noted your question so an answer can be added soon.',
+  tryThese: 'Maybe one of these helps:',
+  related: 'People also ask:',
+  fromRecipes: 'Recipe',
+  loadFailed: 'Couldn’t load your chats. Please refresh the page.',
+  errors: {
+    empty_question: 'Type a question first.',
+    question_too_long: 'That question is too long. Please keep it shorter.',
+    not_found: 'That recipe or chat isn’t available any more.',
+    network: 'Couldn’t reach BhojanaMitra. Check your connection and try again.',
+  },
+  fallbackError: 'Something went wrong. Please try again.',
+  retry: 'Try again',
+}
+
+export const REVIEW_MESSAGES = {
+  menu: 'Review questions',
+  title: 'Review questions',
+  intro: 'New questions people asked. Approved ones are added to the shared answers for everyone.',
+  pending: 'Waiting',
+  approved: 'Approved',
+  nothingPending: 'Nothing waiting for review.',
+  nothingApproved: 'Nothing approved yet.',
+  general: 'General question',
+  about: (title) => `About ${title}`,
+  asked: (n) => `asked ${n} time${n === 1 ? '' : 's'}`,
+  votes: (up, down) => `👍 ${up} · 👎 ${down}`,
+  askedAs: (text) => `Asked as: “${text}”`,
+  question: 'Question (as shown to people)',
+  answer: 'Answer',
+  noAnswer: 'No answer yet: write one before approving.',
+  approve: 'Approve',
+  reject: 'Reject',
+  remove: 'Remove',
+  confirmRemove: 'Remove this answer from the shared answers?',
+  notAdmin: 'Only admins can review questions.',
+  loadFailed: 'Couldn’t load the questions. Please refresh the page.',
+  errors: {
+    empty_answer: 'Write both the question and the answer first.',
+    recipe_gone: 'That recipe has been removed, so this can’t be added for it.',
+    not_found: 'Already reviewed (maybe in another tab).',
+  },
+  fallbackError: 'Couldn’t save that. Please try again.',
+}
+
+export const reviewError = (error) => REVIEW_MESSAGES.errors[error?.detail?.reason] ?? REVIEW_MESSAGES.fallbackError
+
+export const askError = (error) => ASK_MESSAGES.errors[error?.detail?.reason] ?? ASK_MESSAGES.fallbackError

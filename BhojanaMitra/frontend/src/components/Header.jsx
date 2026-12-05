@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, NavLink, useNavigate } from 'react-router-dom'
 import { displayName, useAuth } from '../auth.jsx'
-import { ACCOUNT_MESSAGES } from '../messages.js'
+import { api } from '../api.js'
+import { ACCOUNT_MESSAGES, REVIEW_MESSAGES } from '../messages.js'
 import LiveClock from './LiveClock.jsx'
 
 /** "Priya Kumar" -> "PK"; '' for no name (phone sign-in). */
@@ -10,6 +11,11 @@ const initials = (name) => (name ?? '').split(/\s+/).filter(Boolean).slice(0, 2)
 /** Avatar and name; clicking opens a small menu with who's signed in and Sign out. */
 function AccountMenu({ user, onSignOut }) {
   const [open, setOpen] = useState(false)
+  const [isAdmin, setIsAdmin] = useState(false)
+
+  useEffect(() => {
+    api.me().then((me) => setIsAdmin(Boolean(me?.is_admin))).catch(() => setIsAdmin(false))
+  }, [user.uid])
   const boxRef = useRef(null)
 
   useEffect(() => {
@@ -49,6 +55,11 @@ function AccountMenu({ user, onSignOut }) {
           <NavLink to="/recipes" role="menuitem" className="menu-link" onClick={() => setOpen(false)}>
             📖 {ACCOUNT_MESSAGES.myRecipes}
           </NavLink>
+          {isAdmin && (
+            <NavLink to="/review" role="menuitem" className="menu-link" onClick={() => setOpen(false)}>
+              🛠 {REVIEW_MESSAGES.menu}
+            </NavLink>
+          )}
           <button type="button" role="menuitem" className="signout" onClick={onSignOut}>
             {ACCOUNT_MESSAGES.signOut}
           </button>
@@ -76,6 +87,7 @@ export default function Header() {
       {user && (
         <nav>
           <NavLink to="/" end>Find a recipe</NavLink>
+          <NavLink to="/browse">Browse recipes</NavLink>
           <div className="account-area">
             <LiveClock />
             <AccountMenu user={user} onSignOut={handleSignOut} />

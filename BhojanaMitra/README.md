@@ -9,8 +9,8 @@ The app is built in parts. Recipe search is one part, not the whole app:
 |------|--------------|--------|
 | Recipe library | Upload recipe files (text, PDF, photos); AI converts them into structured recipes | Ready |
 | Recipe search | One box for a dish name, your ingredients, or an idea; semantic index (RAG retrieval) | Ready |
-| Ask about recipes (RAG answers) | AI answers questions from the retrieved recipes ("what can I use instead of curd here?") | Next |
-| Cook along | Shows one step at a time while you cook | Later |
+| Ask about recipes (RAG answers) | Instant answers from ready-made Q&A for each recipe and a kitchen guide ("what can I use instead of curd?"); no AI while you wait | Ready |
+| Cook along | Shows one step at a time while you cook | Next |
 | Kitchen timers | Timers started from recipe steps, several at once | Later |
 
 ## Finding recipes
@@ -45,6 +45,72 @@ understands three kinds (`app/services/search.py`), tried in this order:
 - Known gap: regional names that aren't in the recipe (`thakkali sadam` for tomato rice) aren't
   found yet. That needs the converter to record other names for each dish, or a multilingual model.
 
+## Asking about recipes
+
+Asking is free for everyone and unlimited. Answers come from ready-made questions and answers (`app/services/faq.py`), found with the same small local
+search model as recipe search (the retrieval part of RAG). It's a chat bot, in English:
+
+- **💬 Ask** bubble in the bottom-right corner of every page (signed in): opens a chat panel that stays
+  open while you move between pages (full screen on phones). Any cooking question; the All / Veg /
+  Non-veg switch applies. **🗂 Chats** lists your saved chats, **＋ New** starts another.
+- **Ask about this recipe**: a button at the end of every recipe (pop-up and side panel) opens the
+  bubble on that recipe's chat. From the pop-up, the pop-up closes first so the chat isn't covered.
+
+Where answers come from:
+
+| Kind | Written by | When | Label on the page |
+|---|---|---|---|
+| Recipe facts | code, from the recipe | always up to date | 📖 From the recipe |
+| For N people | code: amounts scaled from the recipe's servings | when asked | 📖 Worked out from the recipe |
+| Recipe tips | AI (Gemini only), **once per recipe**, in the background | soon after a recipe is added or changed | 💡 Kitchen tip, not from the recipe itself |
+| Kitchen knowledge | the Markdown files in `knowledge/` | whenever a file changes | 💡 General kitchen tip |
+| Recipe ideas | the recipe search ("what can I make with rava?") | when asked | links to the recipes |
+
+- **Recipe facts**: total time, servings, ingredients, how much of each, steps, cooking times,
+  optional ingredients, veg / non-veg, the recipe's own notes.
+- **Recipe tips**: 6-8 questions people often ask (substitutes, without onion, less spicy, storing,
+  common mistakes, what to serve with), each with two other wordings. Stored in
+  `data/<library>/faq/<recipe id>.json` and written again only when the recipe changes (or
+  `TIP_VERSION` goes up). One recipe at a time, every `TIP_SECONDS` (60); if Gemini is busy or the
+  free allowance runs out it tries again 30 minutes later. Claude is never used for this, so it costs
+  nothing. Without a Gemini key everything else still works.
+- **Kitchen knowledge**: `knowledge/*.md`, a starter set of substitutes, fixes, storage and basics.
+  Each `## ` heading is a question (other wordings after ` | `) and the text below is the answer. Add
+  or edit files any time.
+- **Matching**: the question is compared with the stored questions (question to question). While a
+  recipe is being talked about (open, named, or the last answer's), the dish name is read as "it" on
+  both sides, so "what goes with it?" finds "What goes with Tomato Rice?". An answer needs a
+  similarity of 0.78 (`ANSWER_MIN` in `app/services/ask.py`, measured: rewordings score 0.80-0.99,
+  unrelated questions at most 0.62). Close misses are offered as questions to tap.
+- **New questions (learning)** (`app/services/learning.py`): when nothing stored is close enough,
+  Gemini answers it straight away (free allowance only, never Claude; 20 seconds per model), labelled
+  **✨ New answer, not checked by our team yet**. The question (tidied by the AI, personal details
+  left out) and answer go on the **review list**, `data/shared/review.json`; anyone asking the same
+  thing before review gets that answer without another AI call. If the AI is busy or the allowance is
+  used up, the page says the question was noted, and it goes on the list without an answer for the
+  admin to write. Questions that aren't about cooking are declined and not kept.
+- **Review page** (`/review`, in the menu under your name, only for `ADMINS` in `.env`): waiting
+  questions, most asked first, with 👍 / 👎 counts. Edit the question and answer, then **Approve**
+  (added to `data/shared/learned.json`: a stored answer for everyone from then on) or **Reject**
+  (asked again later it's answered, but not listed again). Approved ones can be removed.
+- **Private recipes**: questions about someone's private recipe never go on the shared list; the AI
+  answer is kept in that person's own `data/users/<id>/learned.json` straight away.
+- **👍 / 👎** under every answer: 👍 on an answer to a differently worded question adds those words to
+  `wordings.json`, so they match directly next time; 👎 stops that wording from matching that answer
+  again. Wordings are only used for matching; other people always see the original question.
+
+Chats are saved per person in `data/users/<user id>/chats.json` (100 chats, 60 messages each; older
+ones are dropped), listed under 🗂 Chats in the chat bubble, and can be deleted there. There's one chat per recipe;
+asking about that recipe again continues it.
+
+`POST /api/ask` `{question, chat_id?, recipe?: {library, id}, diet?}` returns the whole chat;
+`GET /api/ask/questions[?library=&recipe_id=]` gives questions to start with; `GET /api/chats`,
+`GET /api/chats/{id}`, `GET /api/chats/for-recipe/{library}/{id}`, `DELETE /api/chats/{id}`. Errors
+are reason codes (`empty_question`, `question_too_long`, `bad_diet`, `not_found`).
+`POST /api/chats/{id}/messages/{index}/feedback` `{helpful}`. Admins: `GET /api/admin/review`,
+`POST /api/admin/review/{id}/approve` `{question, answer}`, `POST /api/admin/review/{id}/reject`,
+`GET /api/admin/learned`, `DELETE /api/admin/learned/{id}` (others get `not_admin`).
+
 ## Signing in
 
 Everyone signs in before using the app: with their **Google account** or their **mobile number**
@@ -76,7 +142,8 @@ code `123456`). Real SMS have a free monthly allowance on Firebase, then a small
 
 Search covers the shared library plus your own private recipes. **My recipes** (in the menu under
 your name) shows only what's yours: recipes you uploaded (private, or shared by you) and shared
-recipes you saved with **☆ Save to My recipes** in the recipe pop-up. Saved ids are kept per person
+recipes you saved. **Browse recipes** (`/browse`, `GET /api/recipes?scope=all`) lists everything you
+can see; tap ☆ on a row, or **Save to My recipes** on the recipe, to save it. Saved ids are kept per person
 in `data/users/<user id>/saved.json`. Cards show **🔒 Only you**, **🌍 Shared by you** or
 **⭐ Saved**, with tabs for All / Uploaded by me / Saved. A private folder is created the first time
 someone uploads a private recipe. The starter recipes are in the shared library.
@@ -200,19 +267,27 @@ app/
     libraries.py        the shared library and one private library per person
     library.py          one library: watches its folder, keeps converted recipes in sync
     search.py           one search box: dish names, ingredients, ideas
+    ask.py              Ask: finds the best stored answer, scaling, recipe ideas, unanswered questions
+    faq.py              the ready-made questions and answers: recipe facts, AI tips, knowledge files
+    learning.py         new questions: AI answer, review list, approved Q&A, learned wordings
+    chats.py            each person's saved questions and answers
+    saved.py            shared recipes each person saved
     recipe_index.py     semantic index over the recipes (local embeddings)
     converter.py        the AI prompt that turns a file into recipes
     reader.py           reads text / PDF / image files for the AI
     ai.py               Gemini first, Claude as fallback
     gemini.py, claude.py
 recipes/                recipe files: shared/ and users/<user id>/
+knowledge/              general kitchen questions and answers for Ask (Markdown)
 data/                   converted recipes and search indexes, same layout (generated, not in git)
 frontend/               React UI (Vite + React Router)
-  src/App.jsx           routes: /login, / (find a recipe), /recipes (my recipes); sign-in required
-  src/pages/            LoginPage, HomePage (search + roadmap), RecipesPage (upload + recipes)
+  src/App.jsx           routes: /login, / (find a recipe), /browse, /recipes (my recipes), /review (admins);
+                        sign-in required. Wraps every page in the chat bubble (ChatBot)
+  src/pages/            LoginPage, HomePage (search + roadmap), BrowsePage, RecipesPage, ReviewPage
   src/firebase.js, src/auth.jsx   Firebase sign-in and who is signed in
   src/components/       Header, PantryCard (search box), SearchResults, RecipeLibrary, UploadRecipes,
-                        RecipeCard, RecipeDetail, Roadmap, TimeBadge, LiveClock
+                        RecipeCard, RecipeView, RecipeDetail, ChatBot, AskChat, RecipeAsk, DietFilter, Roadmap,
+                        TimeBadge, LiveClock
   src/api.js            calls to the backend
   src/styles.css        kitchen colour palette
 tests/

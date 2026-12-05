@@ -248,6 +248,10 @@ main { max-width: 1080px; margin: 0 auto; padding: 0 clamp(20px, 5vw, 48px) 56px
   display: inline-flex; align-items: center; gap: 6px; padding: 2px 10px 2px 6px; border-radius: 999px;
   font-size: 0.78rem; font-weight: 700; background: #fff; border: 1px solid currentColor;
 }
+/* Title on the left, veg / non-veg flag in the top-right corner */
+.title-line { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+.title-line .diet-badge { flex: none; margin-top: 2px; }
+.recipe-card .title-line h3 { margin-bottom: 6px; }
 .diet-badge.veg { color: var(--veg); }
 .diet-badge.non-veg { color: var(--non-veg); }
 
@@ -264,8 +268,9 @@ main { max-width: 1080px; margin: 0 auto; padding: 0 clamp(20px, 5vw, 48px) 56px
 .diet-choice.active { background: var(--cinnamon); color: var(--paper); }
 .diet-choice.veg.active { background: var(--veg); }
 .diet-choice.non-veg.active { background: var(--non-veg); }
-.actions .diet-filter { margin-left: auto; }
-.library-list .diet-filter { margin-top: 10px; }
+/* Heading on the left, All / Veg / Non-veg on the right, so it's chosen before searching */
+.pantry-head { display: flex; align-items: center; justify-content: space-between; gap: 8px 12px; flex-wrap: wrap; margin-bottom: 6px; }
+.pantry-head h2 { margin: 0; }
 .empty {
   grid-column: 1 / -1;
   margin-top: 18px; padding: 28px; text-align: center; color: var(--clove-soft);
@@ -467,16 +472,35 @@ nav .account-menu a.menu-link.active { background: #fdf3e1; color: var(--chilli)
   background: var(--paper); border: 2px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow);
   max-height: calc(100vh - 160px); overflow-y: auto;
 }
-.recipe-list li + li { border-top: 1px solid var(--border); }
-.recipe-row {
-  width: 100%; display: flex; flex-direction: column; gap: 6px; text-align: left;
-  padding: 12px 12px; border: none; border-left: 4px solid transparent; border-radius: 10px;
-  background: transparent; color: inherit; font: inherit; cursor: pointer;
+.recipe-list li {
+  display: flex; align-items: center; gap: 4px; padding-right: 6px;
+  border-left: 4px solid transparent; border-radius: 10px;
 }
-.recipe-row:hover { background: #fdf3e1; }
-.recipe-row.selected { background: #fdeee0; border-left-color: var(--chilli); }
-.row-title { font-weight: 700; color: var(--clove); display: flex; align-items: center; gap: 6px; }
-.recipe-row.selected .row-title { color: var(--chilli-dark); }
+.recipe-list li + li { border-top: 1px solid var(--border); border-top-left-radius: 0; border-top-right-radius: 0; }
+.recipe-list li:hover { background: #fdf3e1; }
+.recipe-list li.selected { background: #fdeee0; border-left-color: var(--chilli); }
+.recipe-row {
+  flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; text-align: left;
+  padding: 12px 8px 12px 10px; border: none; background: transparent; color: inherit; font: inherit; cursor: pointer;
+}
+.row-title { font-weight: 700; color: var(--clove); }
+.recipe-list li.selected .row-title { color: var(--chilli-dark); }
+.bookmark {
+  flex: none; width: 36px; height: 36px; border-radius: 50%; border: none; background: transparent;
+  font-size: 1.35rem; line-height: 1; color: var(--clove-soft); cursor: pointer;
+}
+.bookmark:hover { background: #fff4d6; color: var(--cinnamon); }
+.bookmark.is-saved { color: var(--saffron); }
+.bookmark:disabled { opacity: 0.5; cursor: wait; }
+.bookmark-space { flex: none; width: 36px; }
+.name-filter {
+  width: 100%; margin-top: 12px; font: inherit; padding: 9px 12px; border-radius: 10px;
+  border: 2px solid var(--border); background: #fffaf1; color: var(--clove);
+}
+.name-filter:focus { outline: none; border-color: var(--chilli); }
+.list-tools { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-top: 10px; }
+.list-count { font-size: 0.85rem; font-weight: 600; color: var(--clove-soft); }
+.library-list .filter-tabs + .name-filter { margin-top: 12px; }
 .row-badges { display: flex; flex-wrap: wrap; gap: 6px; }
 .row-badges .time-badge { margin: 0; font-size: 0.78rem; padding: 2px 9px; }
 .library-panel { position: sticky; top: 16px; scroll-margin-top: 16px; }
@@ -516,3 +540,129 @@ nav .account-menu a.menu-link.active { background: #fdf3e1; color: var(--chilli)
 .choice span { font-size: 0.85rem; color: var(--clove-soft); }
 .choice.private:hover { border-color: #5b3a7a; }
 .choice.shared:hover { border-color: var(--curry-leaf); }
+
+/* Ask: questions and answers */
+.link-btn {
+  border: none; background: none; padding: 0; font: inherit; font-weight: 600; color: var(--chilli);
+  cursor: pointer; text-decoration: underline; text-underline-offset: 3px;
+}
+.ask-chat { display: flex; flex-direction: column; gap: 12px; }
+.ask-messages { display: flex; flex-direction: column; gap: 10px; overflow-y: auto; }
+.bubble { max-width: 88%; padding: 10px 14px; border-radius: 16px; line-height: 1.5; }
+.bubble p { margin: 0; white-space: pre-line; }
+.bubble.user {
+  align-self: flex-end; background: var(--chilli); color: var(--paper); border-bottom-right-radius: 4px;
+}
+.bubble.assistant {
+  align-self: flex-start; background: #fff; border: 2px solid var(--border); border-bottom-left-radius: 4px;
+}
+.bubble.thinking p { color: var(--clove-soft); font-style: italic; }
+.answer-text.muted { color: var(--clove-soft); font-style: italic; }
+.answer-source {
+  display: inline-block; margin-bottom: 6px; padding: 1px 10px; border-radius: 999px; font-size: 0.78rem;
+  font-weight: 700; background: var(--curry-leaf-soft); color: var(--curry-leaf);
+}
+.answer-source.tip, .answer-source.general { background: #fff4d6; color: var(--cinnamon); }
+.answer-matched { font-size: 0.8rem; color: var(--clove-soft); margin-bottom: 4px; }
+.answer-recipes { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 10px; font-size: 0.85rem; }
+.answer-recipes > span:first-child { color: var(--clove-soft); font-weight: 600; }
+.recipe-chip {
+  font: inherit; font-size: 0.85rem; font-weight: 600; padding: 3px 10px; border-radius: 999px;
+  border: 1px solid var(--border); background: var(--curry-leaf-soft); color: var(--curry-leaf);
+}
+button.recipe-chip { cursor: pointer; }
+button.recipe-chip:hover { border-color: var(--curry-leaf); }
+.question-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; }
+.ask-messages > .question-chips { margin-top: 0; }
+.question-chips-label { width: 100%; font-size: 0.8rem; font-weight: 600; color: var(--clove-soft); }
+.question-chips button {
+  font: inherit; font-size: 0.88rem; text-align: left; padding: 6px 12px; border-radius: 999px; cursor: pointer;
+  border: 1px dashed var(--saffron); background: #fffaf1; color: var(--cinnamon);
+}
+.question-chips button:hover { background: #fdebd0; }
+.question-chips button:disabled { opacity: 0.6; cursor: progress; }
+.ask-error { margin-top: 0; }
+.ask-form { display: flex; gap: 10px; align-items: flex-end; }
+.ask-form textarea {
+  flex: 1; resize: vertical; min-height: 48px; font: inherit; padding: 10px 12px; border-radius: 12px;
+  border: 2px solid var(--border); background: #fffaf1; color: var(--clove);
+}
+.ask-form textarea:focus { outline: none; border-color: var(--chilli); }
+.ask-form .btn { padding: 12px 20px; }
+
+/* Inside a recipe */
+.ask-open { margin-top: 22px; }
+.chat-list .row-title { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chat-meta { font-size: 0.8rem; color: var(--clove-soft); }
+.chat-delete { font-size: 1.2rem; }
+.ask-start { margin: 0 0 10px; color: var(--clove-soft); }
+
+/* The chat bubble (every page) */
+.chatbot-launcher {
+  position: fixed; right: 22px; bottom: 22px; z-index: 50; display: flex; align-items: center; gap: 8px;
+  padding: 14px 20px; border: none; border-radius: 999px; background: var(--chilli); color: var(--paper);
+  font: inherit; font-size: 1.05rem; font-weight: 700; cursor: pointer; box-shadow: 0 10px 28px rgba(163, 52, 31, 0.35);
+}
+.chatbot-launcher:hover { background: var(--chilli-dark); }
+.chatbot {
+  position: fixed; right: 22px; bottom: 22px; z-index: 50; width: min(420px, calc(100vw - 32px));
+  height: min(640px, calc(100vh - 44px)); display: flex; flex-direction: column; overflow: hidden;
+  background: var(--paper); border: 2px solid var(--border); border-radius: 20px;
+  box-shadow: 0 20px 60px rgba(59, 36, 22, 0.3);
+}
+.chatbot-head {
+  display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; padding: 12px 14px;
+  background: linear-gradient(90deg, var(--chilli), var(--saffron)); color: var(--paper);
+}
+.chatbot-title { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.chatbot-title strong { font-family: Georgia, serif; font-size: 1.1rem; }
+.chatbot-about { color: var(--paper); font-size: 0.85rem; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chatbot-actions { display: flex; gap: 6px; flex: none; }
+.chatbot-actions button {
+  border: none; border-radius: 999px; padding: 5px 10px; font: inherit; font-size: 0.82rem; font-weight: 600;
+  background: rgba(255, 253, 248, 0.22); color: var(--paper); cursor: pointer;
+}
+.chatbot-actions button:hover, .chatbot-actions button[aria-pressed="true"] { background: rgba(255, 253, 248, 0.38); }
+.chatbot-actions .chatbot-close { font-size: 1.1rem; line-height: 1; padding: 4px 10px; }
+.chatbot-body { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 12px 14px 14px; overflow-y: auto; }
+.chatbot-body .ask-chat { flex: 1; min-height: 0; }
+.chatbot-body .ask-messages { flex: 1; min-height: 0; }
+.chatbot-body .chat-list { margin-top: 0; max-height: none; }
+.chatbot-diet { margin-bottom: 10px; }
+.chatbot .bubble { max-width: 92%; }
+.chatbot .ask-form textarea { min-height: 44px; }
+@media (max-width: 600px) {
+  .chatbot { right: 0; bottom: 0; width: 100vw; height: 100dvh; border-radius: 0; border: none; }
+  .chatbot-launcher { right: 14px; bottom: 14px; }
+}
+
+
+/* 👍 / 👎 under an answer */
+.feedback { display: flex; align-items: center; gap: 6px; margin-top: 10px; font-size: 0.8rem; color: var(--clove-soft); }
+.feedback button {
+  border: 1px solid var(--border); background: #fff; border-radius: 999px; padding: 2px 10px; cursor: pointer; font-size: 0.95rem;
+}
+.feedback button:hover { background: #fdf0dc; }
+.feedback button:disabled { opacity: 0.5; cursor: progress; }
+.feedback.done { font-style: italic; }
+.answer-source.ai { background: #efe7ff; color: #5a3d99; }
+
+/* Review questions (admins) */
+.review { max-width: 820px; margin: 0 auto; }
+.review-item {
+  margin-top: 16px; padding: 16px 18px; background: var(--paper); border: 2px solid var(--border);
+  border-radius: var(--radius); box-shadow: var(--shadow); display: flex; flex-direction: column; gap: 10px;
+}
+.review-item h3 { margin: 0; color: var(--cinnamon); }
+.review-meta { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 0.82rem; color: var(--clove-soft); }
+.review-about { font-weight: 700; color: var(--curry-leaf); }
+.review-asked { margin: 0; font-size: 0.88rem; color: var(--clove-soft); font-style: italic; }
+.review-answer { margin: 0; white-space: pre-line; }
+.review-item label { display: flex; flex-direction: column; gap: 4px; font-size: 0.85rem; font-weight: 600; color: var(--cinnamon); }
+.review-item input, .review-item textarea {
+  font: inherit; font-weight: 400; padding: 8px 10px; border-radius: 10px; border: 2px solid var(--border);
+  background: #fffaf1; color: var(--clove); resize: vertical;
+}
+.review-item input:focus, .review-item textarea:focus { outline: none; border-color: var(--chilli); }
+.review-actions { display: flex; gap: 10px; flex-wrap: wrap; }
+.review-actions .btn { padding: 8px 18px; }

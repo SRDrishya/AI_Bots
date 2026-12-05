@@ -1,0 +1,9 @@
+General kitchen questions and answers for Ask.
+
+Each .md file in this folder holds questions and answers:
+
+  ## The question | another way people ask it | and another
+  The answer, in plain text. Lists: one item per line starting with "- ".
+
+Add or edit files here at any time; the app picks up changes on the next question.
+Questions nobody had an answer for are collected in data/unanswered.jsonl: good ones to add here.

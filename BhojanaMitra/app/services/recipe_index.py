@@ -63,8 +63,9 @@ def local_embedder(models_dir: Path) -> EmbedFn:
     return embed
 
 
-class RecipeIndex:
-    """Vectors for one library (the shared one, or one person's), stored at `path`."""
+class VectorIndex:
+    """Vectors for a set of short documents ({id: text}), stored at `path`. Only new or changed
+    documents are embedded again."""
 
     def __init__(self, path: Path, embed: EmbedFn):
         self.path = path
@@ -83,18 +84,18 @@ class RecipeIndex:
             raw = json.loads(self.path.read_text(encoding="utf-8"))
             if raw.get("model") != MODEL_NAME:
                 return   # different model: vectors aren't comparable, rebuild
-            for recipe_id, item in raw["recipes"].items():
-                self._hashes[recipe_id] = item["hash"]
-                self._vectors[recipe_id] = np.array(item["vector"], dtype=np.float32)
+            for doc_id, item in raw["recipes"].items():
+                self._hashes[doc_id] = item["hash"]
+                self._vectors[doc_id] = np.array(item["vector"], dtype=np.float32)
         except (ValueError, KeyError) as exc:
-            log.warning("Rebuilding the recipe index (%s)", exc)
+            log.warning("Rebuilding the search index %s (%s)", self.path.name, exc)
             self._vectors.clear()
             self._hashes.clear()
 
     def _save(self) -> None:
         data = {"model": MODEL_NAME, "recipes": {
-            rid: {"hash": self._hashes[rid], "vector": [round(float(x), 6) for x in vec]}
-            for rid, vec in self._vectors.items()}}
+            doc_id: {"hash": self._hashes[doc_id], "vector": [round(float(x), 6) for x in vec]}
+            for doc_id, vec in self._vectors.items()}}
         temp = self.path.with_suffix(".json.tmp")
         temp.parent.mkdir(parents=True, exist_ok=True)
         temp.write_text(json.dumps(data), encoding="utf-8")
@@ -102,39 +103,51 @@ class RecipeIndex:
 
     # ---------- public ----------
 
-    def sync(self, recipes: list[Recipe]) -> None:
-        """Embed new or changed recipes and drop deleted ones. Cheap when nothing changed."""
+    def sync_documents(self, documents: dict[str, str]) -> None:
+        """Embed new or changed documents and drop the ones no longer there. Cheap when nothing changed."""
         with self._lock:
-            documents = {r.id: recipe_document(r) for r in recipes}
-            hashes = {rid: hashlib.sha256(doc.encode("utf-8")).hexdigest()[:16] for rid, doc in documents.items()}
-            stale = [rid for rid in hashes if self._hashes.get(rid) != hashes[rid]]
-            removed = [rid for rid in self._vectors if rid not in hashes]
+            hashes = {doc_id: hashlib.sha256(doc.encode("utf-8")).hexdigest()[:16] for doc_id, doc in documents.items()}
+            stale = [doc_id for doc_id in hashes if self._hashes.get(doc_id) != hashes[doc_id]]
+            removed = [doc_id for doc_id in self._vectors if doc_id not in hashes]
             if not stale and not removed:
                 return
-            for rid in removed:
-                self._vectors.pop(rid, None)
-                self._hashes.pop(rid, None)
+            for doc_id in removed:
+                self._vectors.pop(doc_id, None)
+                self._hashes.pop(doc_id, None)
             if stale:
-                vectors = self._embed([documents[rid] for rid in stale], is_query=False)
+                vectors = self._embed([documents[doc_id] for doc_id in stale], is_query=False)
                 if vectors is None:
                     return
-                for rid, vector in zip(stale, vectors):
-                    self._vectors[rid] = vector
-                    self._hashes[rid] = hashes[rid]
-                log.info("Recipe index: embedded %d recipe(s)", len(stale))
+                for doc_id, vector in zip(stale, vectors):
+                    self._vectors[doc_id] = vector
+                    self._hashes[doc_id] = hashes[doc_id]
+                log.info("%s: embedded %d document(s)", self.path.name, len(stale))
             self._save()
+
+    def scores(self, query: str, documents: dict[str, str], symmetric: bool = False) -> dict[str, float]:
+        """Cosine similarity of the query to each document (0..1); empty if the model isn't available.
+        symmetric=True compares like with like (a question with stored questions): the query is
+        embedded the same way as the documents, which matches rewordings more sharply."""
+        if not query.strip() or not documents:
+            return {}
+        self.sync_documents(documents)
+        query_vector = self._embed([query], is_query=not symmetric)
+        if query_vector is None:
+            return {}
+        ids = [doc_id for doc_id in documents if doc_id in self._vectors]
+        if not ids:
+            return {}
+        matrix = np.stack([self._vectors[doc_id] for doc_id in ids])
+        values = matrix @ query_vector[0]
+        return {doc_id: float(value) for doc_id, value in zip(ids, values)}
+
+
+class RecipeIndex(VectorIndex):
+    """Vectors for one library's recipes (the shared one, or one person's)."""
+
+    def sync(self, recipes: list[Recipe]) -> None:
+        self.sync_documents({r.id: recipe_document(r) for r in recipes})
 
     def similarities(self, query: str, recipes: list[Recipe]) -> dict[str, float]:
         """Cosine similarity of the query to each recipe (0..1); empty if the model isn't available."""
-        if not query.strip() or not recipes:
-            return {}
-        self.sync(recipes)
-        query_vector = self._embed([query], is_query=True)
-        if query_vector is None:
-            return {}
-        ids = [r.id for r in recipes if r.id in self._vectors]
-        if not ids:
-            return {}
-        matrix = np.stack([self._vectors[rid] for rid in ids])
-        scores = matrix @ query_vector[0]
-        return {rid: float(score) for rid, score in zip(ids, scores)}
+        return self.scores(query, {r.id: recipe_document(r) for r in recipes})

@@ -1,15 +1,20 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import { useAuth } from './auth.jsx'
+import { ChatBotProvider } from './components/ChatBot.jsx'
 import Header from './components/Header.jsx'
 import RecipeDetail from './components/RecipeDetail.jsx'
+import BrowsePage from './pages/BrowsePage.jsx'
 import HomePage from './pages/HomePage.jsx'
 import LoginPage from './pages/LoginPage.jsx'
 import RecipesPage from './pages/RecipesPage.jsx'
+import ReviewPage from './pages/ReviewPage.jsx'
 
 const PAGE_TITLES = {
   '/': 'BhojanaMitra · your friend in the kitchen',
   '/recipes': 'My recipes · BhojanaMitra',
+  '/browse': 'Browse recipes · BhojanaMitra',
+  '/review': 'Review questions · BhojanaMitra',
   '/login': 'Sign in · BhojanaMitra',
 }
 
@@ -27,6 +32,7 @@ export default function App() {
   // `have` (from a search) ticks the ingredients you already have.
   const [open, setOpen] = useState(null)
   const openRecipe = (recipe, have = null) => setOpen({ recipe, have })
+  const closeRecipe = useCallback(() => setOpen(null), [])
   // Bumped when a recipe is saved to / removed from My recipes, so that page reloads its list.
   const [recipeChanges, setRecipeChanges] = useState(0)
   const recipeChanged = (recipe) => {
@@ -34,6 +40,7 @@ export default function App() {
     setRecipeChanges((n) => n + 1)
   }
   const { pathname } = useLocation()
+  const { user } = useAuth()
 
   useEffect(() => {
     window.scrollTo(0, 0)
@@ -42,12 +49,14 @@ export default function App() {
   }, [pathname])
 
   return (
-    <>
+    <ChatBotProvider enabled={Boolean(user)} onBeforeAsk={closeRecipe} onOpenRecipe={openRecipe}>
       <Header />
       <main>
         <Routes>
           <Route path="/login" element={<LoginPage />} />
           <Route path="/" element={<RequireSignIn><HomePage onOpenRecipe={openRecipe} /></RequireSignIn>} />
+          <Route path="/browse" element={<RequireSignIn><BrowsePage changes={recipeChanges} /></RequireSignIn>} />
+          <Route path="/review" element={<RequireSignIn><ReviewPage /></RequireSignIn>} />
           <Route path="/recipes" element={<RequireSignIn><RecipesPage changes={recipeChanges} /></RequireSignIn>} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
@@ -62,6 +71,6 @@ export default function App() {
           onRecipeChanged={recipeChanged}
         />
       )}
-    </>
+    </ChatBotProvider>
   )
 }
