@@ -85,6 +85,19 @@ export const api = {
   rejectQuestion: (id) => request(`/api/admin/review/${encodeURIComponent(id)}/reject`, { method: 'POST' }),
   learnedList: () => request('/api/admin/learned'),
   removeLearned: (id) => request(`/api/admin/learned/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  /** A recipe ready to cook for `people` (null: as written): scaled amounts, ingredients per step. */
+  cookPlan: (library, id, people = null) => request(
+    `/api/recipes/${encodeURIComponent(library)}/${encodeURIComponent(id)}/cook${people ? `?people=${people}` : ''}`),
+  /** Your unfinished cooking session, or null. */
+  cooking: () => request('/api/cooking'),
+  saveCooking: (session) => request('/api/cooking', {
+    method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(session),
+  }),
+  endCooking: () => request('/api/cooking', { method: 'DELETE' }),
+  timers: () => request('/api/timers'),
+  saveTimers: (timers) => request('/api/timers', {
+    method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(timers),
+  }),
   uploadRules: () => request('/api/uploads/rules'),
   /** visibility: 'private' (only me) or 'shared' (everyone). */
   upload: (files, visibility) => {

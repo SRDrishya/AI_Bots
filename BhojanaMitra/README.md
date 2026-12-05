@@ -10,8 +10,8 @@ The app is built in parts. Recipe search is one part, not the whole app:
 | Recipe library | Upload recipe files (text, PDF, photos); AI converts them into structured recipes | Ready |
 | Recipe search | One box for a dish name, your ingredients, or an idea; semantic index (RAG retrieval) | Ready |
 | Ask about recipes (RAG answers) | Instant answers from ready-made Q&A for each recipe and a kitchen guide ("what can I use instead of curd?"); no AI while you wait | Ready |
-| Cook along | Shows one step at a time while you cook | Next |
-| Kitchen timers | Timers started from recipe steps, several at once | Later |
+| Cook along | One step at a time, hands-free: read aloud, voice commands, screen kept awake | Ready |
+| Kitchen timers | Timers started from recipe steps, several at once, with an alarm | Ready |
 
 ## Finding recipes
 
@@ -110,6 +110,34 @@ are reason codes (`empty_question`, `question_too_long`, `bad_diet`, `not_found`
 `POST /api/chats/{id}/messages/{index}/feedback` `{helpful}`. Admins: `GET /api/admin/review`,
 `POST /api/admin/review/{id}/approve` `{question, answer}`, `POST /api/admin/review/{id}/reject`,
 `GET /api/admin/learned`, `DELETE /api/admin/learned/{id}` (others get `not_admin`).
+
+## Cook along and kitchen timers
+
+**👩‍🍳 Cook along** on any recipe opens `/cook/<library>/<id>`:
+
+1. **Getting ready**: how many people (amounts are scaled from the recipe's servings, the same code
+   as Ask's "for 6 people") and a checklist to gather the ingredients.
+2. **Steps**, one at a time in big text, with the ingredients that step uses and their amounts
+   (matched by name in the step text, `step_ingredients()` in `app/services/cooking.py`). Big
+   Back / Next buttons, ← → keys.
+   - **🔊 Read aloud**: each step is spoken with the browser's own voice (free; an Indian English
+     voice when the device has one), plus **🔁 Repeat**.
+   - **🎤 Voice commands**: "next", "back", "repeat", "start timer", "stop alarm". Chrome and Edge
+     only; those browsers send the audio to their speech service to understand it (the page says
+     so). What the page itself says aloud is ignored.
+   - The screen is kept awake while cooking (Wake Lock; phones and tablets).
+3. **Done**: "Enjoy your meal!".
+
+Where you are (recipe, people, step, ticked ingredients) is saved on your account
+(`data/users/<id>/cooking.json`, `GET/PUT/DELETE /api/cooking`), so you can stop and carry on later
+on any device: the home page offers **Continue** for two days.
+
+**Kitchen timers**: tap a step's time (in the recipe or in cook along, or say "start timer") to start
+one. Several can run at once, in a tray in the bottom-left corner of every page, and keep running
+while you move around. Pause / resume, +1 min, stop. When one finishes it beeps every second (Web
+Audio, no sound file) until stopped, vibrates on phones, and shows a notification if the page is in
+the background (the browser asks once). Timers are saved on your account
+(`data/users/<id>/timers.json`, `GET/PUT /api/timers`, up to 12), so another device shows them too.
 
 ## Signing in
 
@@ -270,6 +298,7 @@ app/
     ask.py              Ask: finds the best stored answer, scaling, recipe ideas, unanswered questions
     faq.py              the ready-made questions and answers: recipe facts, AI tips, knowledge files
     learning.py         new questions: AI answer, review list, approved Q&A, learned wordings
+    cooking.py          cook along: scaled plan with ingredients per step; saved session and timers
     chats.py            each person's saved questions and answers
     saved.py            shared recipes each person saved
     recipe_index.py     semantic index over the recipes (local embeddings)
@@ -283,7 +312,9 @@ data/                   converted recipes and search indexes, same layout (gener
 frontend/               React UI (Vite + React Router)
   src/App.jsx           routes: /login, / (find a recipe), /browse, /recipes (my recipes), /review (admins);
                         sign-in required. Wraps every page in the chat bubble (ChatBot)
-  src/pages/            LoginPage, HomePage (search + roadmap), BrowsePage, RecipesPage, ReviewPage
+  src/pages/            LoginPage, HomePage (search + roadmap), BrowsePage, RecipesPage, ReviewPage, CookPage
+  src/timers.jsx        kitchen timers (every page) and the alarm
+  src/cookTools.js      keep the screen awake, read aloud, voice commands
   src/firebase.js, src/auth.jsx   Firebase sign-in and who is signed in
   src/components/       Header, PantryCard (search box), SearchResults, RecipeLibrary, UploadRecipes,
                         RecipeCard, RecipeView, RecipeDetail, ChatBot, AskChat, RecipeAsk, DietFilter, Roadmap,

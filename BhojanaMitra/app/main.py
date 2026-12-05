@@ -30,6 +30,7 @@ from app.services import ai
 from app.services.ask import (ANSWER_MIN, MAX_SUGGESTED, Candidate, Reply, best_answer, mentioned, scaled_reply,
                               suggestion_terms, without_dish_name)
 from app.services.auth import Authenticator, AuthError, User, firebase_verifier
+from app.services.cooking import MAX_PEOPLE, MAX_TIMERS, CookingStore, CookSession, CookTimer, cook_plan
 from app.services.chats import Chat, ChatMessage, ChatStore, RecipeRef, new_chat, now
 from app.services.errors import AIError
 from app.services.faq import GENERIC, Knowledge, TipWriter, ai_tip_writer, fact_qas, fill_tips
@@ -96,6 +97,7 @@ async def lifespan(app: FastAPI):
     app.state.libraries = libraries
     app.state.saved = SavedRecipes(libraries.data_root)
     app.state.chats = ChatStore(libraries.data_root)
+    app.state.cooking = CookingStore(libraries.data_root)
     shared_faq = libraries.shared.faq
     app.state.knowledge = Knowledge(settings.knowledge_dir,
                                     VectorIndex(libraries.data_root / "knowledge" / "qa_index.json", libraries.embed),
@@ -288,6 +290,62 @@ def search_recipes(request: Request, terms: list[str] = Query(default=[]), diet:
         results.append({"recipe": _public(recipe, space, user, saved_ids),"matched": r.matched_terms, "have": r.have,
                         "missing": r.missing, "checked": r.checked, "can_make": r.can_make})
     return {"mode": outcome.mode, "results": results}
+
+
+# ---------- cook along and kitchen timers ----------
+# The recipe ready to cook for N people, and each person's cooking session and timers, saved on
+# their account so they can carry on on another device.
+
+@app.get("/api/recipes/{library}/{recipe_id}/cook")
+def cook_recipe(library: str, recipe_id: str, request: Request, people: int | None = Query(default=None, ge=1, le=MAX_PEOPLE),
+                user: User = Depends(current_user)) -> dict:
+    """{servings, people, scaled, ingredients: [{name, quantity, unit, note, optional, to_taste}],
+    steps: [{text, timer_minutes, ingredients: [ingredient indexes]}]}"""
+    recipe = _find_recipe(_libraries(request).visible_to(user.uid), library, recipe_id)
+    if recipe is None:
+        raise HTTPException(404, {"reason": "not_found"})
+    return cook_plan(recipe, people)
+
+
+def _cooking(request: Request) -> CookingStore:
+    return request.app.state.cooking
+
+
+@app.get("/api/cooking")
+def get_cooking(request: Request, user: User = Depends(current_user)) -> dict | None:
+    """Your unfinished cooking session (from the last two days), or null."""
+    session = _cooking(request).session(user.uid)
+    if session and _find_recipe(_libraries(request).visible_to(user.uid), session.library, session.recipe_id) is None:
+        return None   # the recipe is gone
+    return session.model_dump() if session else None
+
+
+@app.put("/api/cooking")
+def save_cooking(body: CookSession, request: Request, user: User = Depends(current_user)) -> dict:
+    recipe = _find_recipe(_libraries(request).visible_to(user.uid), body.library, body.recipe_id)
+    if recipe is None:
+        raise HTTPException(404, {"reason": "not_found"})
+    body.title = recipe.title
+    return _cooking(request).save_session(user.uid, body).model_dump()
+
+
+@app.delete("/api/cooking")
+def end_cooking(request: Request, user: User = Depends(current_user)) -> dict:
+    _cooking(request).end_session(user.uid)
+    return {"ended": True}
+
+
+@app.get("/api/timers")
+def get_timers(request: Request, user: User = Depends(current_user)) -> list[dict]:
+    return [t.model_dump() for t in _cooking(request).timers(user.uid)]
+
+
+@app.put("/api/timers")
+def save_timers(body: list[CookTimer], request: Request, user: User = Depends(current_user)) -> list[dict]:
+    """All your kitchen timers (the page sends the whole list after each change)."""
+    if len(body) > MAX_TIMERS:
+        raise HTTPException(400, {"reason": "too_many_timers", "max": MAX_TIMERS})
+    return [t.model_dump() for t in _cooking(request).save_timers(user.uid, body)]
 
 
 # ---------- ask about recipes ----------

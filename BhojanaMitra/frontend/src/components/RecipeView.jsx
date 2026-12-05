@@ -1,6 +1,8 @@
 import { useState } from 'react'
+import { Link } from 'react-router-dom'
 import { api } from '../api.js'
-import { SAVE_MESSAGES } from '../messages.js'
+import { COOK_MESSAGES, SAVE_MESSAGES, TIMER_MESSAGES } from '../messages.js'
+import { formatClock, isRinging, remainingMs, useTimers } from '../timers.jsx'
 import { recipeMeta } from './recipeText.js'
 import { DietBadge, LibraryLabel } from './RecipeCard.jsx'
 import RecipeAsk from './RecipeAsk.jsx'
@@ -48,6 +50,28 @@ function SaveButton({ recipe, onChanged }) {
  *   onRecipeChanged: gets the updated recipe after it's saved or removed from My recipes.
  *   headExtra: rendered in the heading (e.g. the pop-up's close button).
  */
+/** A step's time: tap to start a kitchen timer; shows the time left while it runs. */
+function StepTimerBadge({ recipe, index, step }) {
+  const timers = useTimers()
+  const timer = timers?.timers.find((t) => t.recipe?.library === recipe.library && t.recipe?.id === recipe.id
+    && t.recipe?.step === index)
+  if (timer) {
+    const ringing = isRinging(timer, timers.now)
+    return (
+      <span className={`timer-badge running ${ringing ? 'ringing' : ''}`}>
+        {ringing ? TIMER_MESSAGES.done : TIMER_MESSAGES.running(formatClock(remainingMs(timer, timers.now)))}
+      </span>
+    )
+  }
+  return (
+    <button type="button" className="timer-badge" title={TIMER_MESSAGES.startHint}
+      onClick={() => timers?.start({ label: step.text, minutes: step.timer_minutes,
+        recipe: { library: recipe.library, id: recipe.id, title: recipe.title, step: index } })}>
+      {TIMER_MESSAGES.startShort(step.timer_minutes)}
+    </button>
+  )
+}
+
 export default function RecipeView({ recipe, have = null, onRecipeChanged, headExtra = null, titleId }) {
   const haveSet = have ? new Set(have) : null
   const meta = recipeMeta(recipe)
@@ -62,7 +86,15 @@ export default function RecipeView({ recipe, have = null, onRecipeChanged, headE
         </div>
         <p>{[recipe.description, meta].filter(Boolean).join(' — ')}</p>
         <div className="tags">{recipe.tags.map((tag) => <span key={tag}>{tag}</span>)}</div>
-        <SaveButton recipe={recipe} onChanged={onRecipeChanged} />
+        <div className="head-actions">
+          {recipe.steps.length > 0 && (
+            <Link className="cook-btn" to={`/cook/${encodeURIComponent(recipe.library)}/${encodeURIComponent(recipe.id)}`}
+              title={COOK_MESSAGES.buttonHint}>
+              {COOK_MESSAGES.button}
+            </Link>
+          )}
+          <SaveButton recipe={recipe} onChanged={onRecipeChanged} />
+        </div>
       </div>
 
       <div className="detail-body">
@@ -87,7 +119,7 @@ export default function RecipeView({ recipe, have = null, onRecipeChanged, headE
           {recipe.steps.map((step, index) => (
             <li key={index}>
               {step.text}
-              {step.timer_minutes ? <span className="timer-badge">⏲ {step.timer_minutes} min</span> : null}
+              {step.timer_minutes ? <StepTimerBadge recipe={recipe} index={index} step={step} /> : null}
             </li>
           ))}
         </ol>

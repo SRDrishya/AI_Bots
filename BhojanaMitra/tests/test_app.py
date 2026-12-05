@@ -103,7 +103,7 @@ def test_health_needs_no_sign_in(client):
 
 def test_pages_are_served(client):
     # Page paths handled by React Router (/login, /recipes) get the same app, so links and refreshes work.
-    for path in ("/", "/login", "/recipes", "/browse", "/review"):
+    for path in ("/", "/login", "/recipes", "/browse", "/review", "/cook/shared/tomato-rice"):
         response = client.get(path)
         if (FRONTEND_DIST / "index.html").exists():
             assert response.status_code == 200 and '<div id="root">' in response.text

@@ -2,9 +2,11 @@ import { useCallback, useEffect, useState } from 'react'
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import { useAuth } from './auth.jsx'
 import { ChatBotProvider } from './components/ChatBot.jsx'
+import { TimersProvider, TimersTray } from './timers.jsx'
 import Header from './components/Header.jsx'
 import RecipeDetail from './components/RecipeDetail.jsx'
 import BrowsePage from './pages/BrowsePage.jsx'
+import CookPage from './pages/CookPage.jsx'
 import HomePage from './pages/HomePage.jsx'
 import LoginPage from './pages/LoginPage.jsx'
 import RecipesPage from './pages/RecipesPage.jsx'
@@ -44,11 +46,12 @@ export default function App() {
 
   useEffect(() => {
     window.scrollTo(0, 0)
-    document.title = PAGE_TITLES[pathname] ?? PAGE_TITLES['/']
+    document.title = PAGE_TITLES[pathname] ?? (pathname.startsWith('/cook/') ? 'Cook along · BhojanaMitra' : PAGE_TITLES['/'])
     setOpen(null)
   }, [pathname])
 
   return (
+    <TimersProvider enabled={Boolean(user)}>
     <ChatBotProvider enabled={Boolean(user)} onBeforeAsk={closeRecipe} onOpenRecipe={openRecipe}>
       <Header />
       <main>
@@ -56,6 +59,7 @@ export default function App() {
           <Route path="/login" element={<LoginPage />} />
           <Route path="/" element={<RequireSignIn><HomePage onOpenRecipe={openRecipe} /></RequireSignIn>} />
           <Route path="/browse" element={<RequireSignIn><BrowsePage changes={recipeChanges} /></RequireSignIn>} />
+          <Route path="/cook/:library/:id" element={<RequireSignIn><CookPage /></RequireSignIn>} />
           <Route path="/review" element={<RequireSignIn><ReviewPage /></RequireSignIn>} />
           <Route path="/recipes" element={<RequireSignIn><RecipesPage changes={recipeChanges} /></RequireSignIn>} />
           <Route path="*" element={<Navigate to="/" replace />} />
@@ -71,6 +75,8 @@ export default function App() {
           onRecipeChanged={recipeChanged}
         />
       )}
+      {user && <TimersTray />}
     </ChatBotProvider>
+    </TimersProvider>
   )
 }
