@@ -770,3 +770,23 @@ button.timer-badge:hover { background: #ffe9b0; }
   .cook-checklist { columns: 1; }
   .cook-card { padding: 18px; }
 }
+
+/* Goes well with */
+.goes-with { margin-top: 18px; }
+.goes-with-list { display: flex; flex-wrap: wrap; gap: 8px; }
+.side-dish {
+  font: inherit; font-size: 0.92rem; font-weight: 600; padding: 6px 14px; border-radius: 999px;
+  border: 2px solid var(--border); background: var(--paper); color: var(--cinnamon);
+}
+button.side-dish { cursor: pointer; }
+.side-dish.has-recipe { background: var(--curry-leaf-soft); border-color: var(--curry-leaf); color: var(--curry-leaf); }
+.side-dish.has-recipe:hover { background: #d8e9cd; }
+.side-dish.to-write { border-style: dashed; border-color: #b59be0; background: #f6f1ff; color: #5a3d99; }
+.side-dish.to-write:hover { background: #ece2ff; }
+.side-dish:disabled { opacity: 0.7; cursor: progress; }
+.side-dish.plain { color: var(--clove-soft); }
+.goes-with-error { margin: 8px 0 0; font-size: 0.88rem; color: var(--chilli-dark); }
+.ai-badge {
+  display: inline-block; padding: 2px 10px; border-radius: 999px; font-size: 0.78rem; font-weight: 700;
+  background: #efe7ff; color: #5a3d99;
+}

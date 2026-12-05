@@ -241,6 +241,40 @@ class RecipeLibrary:
         finally:
             self.pending.discard(name)
 
+    async def add_written(self, name: str, text: str, draft: RecipeDraft, model: str) -> Recipe:
+        """Add a recipe that was written (not read from a file): `text` is saved as `name` so it can be
+        read, edited or deleted like any recipe file, and `draft` is recorded as its recipe straight
+        away, so it isn't converted again (no second AI call)."""
+        async with self._lock:
+            path = self.recipes_dir / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            temp = path.with_name(f".{path.name}.writing")   # dot prefix: the folder watcher ignores it
+            temp.write_text(text, encoding="utf-8")
+            temp.replace(path)
+            old = self._records.get(name)
+            self._remove_recipes(old.recipe_ids if old else [])
+            taken = {p.stem for p in self.recipes_out.glob("*.json")}
+            recipe = Recipe(**draft.model_dump(), id=self._unique_id(draft.title, taken), source_file=name,
+                            converted_at=now_iso(), converted_by=model)
+            _write_json(self.recipes_out / f"{recipe.id}.json", recipe.model_dump())
+            self._records[name] = FileRecord(file=name, sha256=await asyncio.to_thread(_sha256, path),
+                                             status="converted", recipe_ids=[recipe.id], processed_at=now_iso(),
+                                             converter_version=self.converter_version)
+            self._save_manifest()
+            log.info("Added written recipe %s -> %s", name, recipe.id)
+            return recipe
+
+    async def remove_file(self, name: str) -> bool:
+        """Delete a recipe file and its recipes now (rather than at the next scan)."""
+        async with self._lock:
+            record = self._records.pop(name, None)
+            (self.recipes_dir / name).unlink(missing_ok=True)
+            if record is None:
+                return False
+            self._remove_recipes(record.recipe_ids)
+            self._save_manifest()
+            return True
+
     def file_state(self, name: str) -> tuple[str, FileRecord | None]:
         """-> ("reading", None) while a file waits or is being converted, else (status, record)."""
         record = self._records.get(name)

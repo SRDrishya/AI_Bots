@@ -311,6 +311,8 @@ class TipDraft(BaseModel):
 
 class RecipeTips(BaseModel):
     tips: list[TipDraft]
+    goes_with: list[str] = Field(default_factory=list,
+                                 description="2-4 dishes commonly served with this one, by their common names")
 
 
 TIP_PROMPT = """You are helping a home cooking app. Below is one recipe. Write 6 to 8 questions that \
@@ -329,10 +331,11 @@ Rules:
 - Write questions the way people really ask them: short and simple ("What should I serve with Tomato Rice?", "Can I make Tomato Rice without onion?"). Each question mentions the dish by name.
 - other_wordings: two more short ways people ask the same thing, also naming the dish ("What goes with Tomato Rice?", "Side dish for Tomato Rice").
 - Answers in English, at most 60 words, plain text, no markdown.
+- goes_with: 2 to 4 dishes people commonly serve with this one, using the ones the recipe's notes name first. Short common dish names in Title Case ("Cucumber Raita", "Potato Fry", "Coconut Chutney"). Only real dishes: not plain items like "rice", "curd" or "salad", and not this dish itself.
 """
 
 
-TIP_VERSION = 3   # bump when TIP_PROMPT changes: every recipe's tips are then written again
+TIP_VERSION = 4   # bump when TIP_PROMPT changes: every recipe's tips are then written again
 
 
 def recipe_hash(recipe: Recipe) -> str:
@@ -341,7 +344,7 @@ def recipe_hash(recipe: Recipe) -> str:
     return hashlib.sha256(content.encode("utf-8")).hexdigest()[:16]
 
 
-TipWriter = Callable[[Recipe], Awaitable[list[TipDraft]]]   # injectable so tests make no AI calls
+TipWriter = Callable[[Recipe], Awaitable[RecipeTips]]   # injectable so tests make no AI calls
 
 
 def recipe_text(recipe: Recipe) -> str:
@@ -361,10 +364,12 @@ def recipe_text(recipe: Recipe) -> str:
     return "\n".join(lines)
 
 
-async def ai_tip_writer(recipe: Recipe) -> list[TipDraft]:
+async def ai_tip_writer(recipe: Recipe) -> RecipeTips:
     prompt = f"<recipe>\n{recipe_text(recipe)}\n</recipe>\n\n{TIP_PROMPT}"
     result, _model = await ai.ask_json(prompt=prompt, schema=RecipeTips, only="gemini", patient=True)
-    return [t for t in result.tips if t.question.strip() and t.answer.strip()][:10]
+    tips = [t for t in result.tips if t.question.strip() and t.answer.strip()][:10]
+    goes_with = [" ".join(name.split()) for name in result.goes_with if name.strip()]
+    return RecipeTips(tips=tips, goes_with=list(dict.fromkeys(goes_with))[:4])
 
 
 RETRY_AFTER = timedelta(minutes=30)   # after a failure (Gemini overloaded, or the free allowance ran out)
@@ -413,8 +418,13 @@ class TipStore:
         temp.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
         temp.replace(self._path(recipe_id))
 
-    def save(self, recipe: Recipe, tips: list[TipDraft]) -> None:
-        self._write(recipe.id, {"recipe_hash": recipe_hash(recipe), "tips": [t.model_dump() for t in tips],
+    def goes_with(self, recipe_id: str) -> list[str]:
+        """Dishes the AI said go well with this recipe (written with its tips)."""
+        return list((self._read(recipe_id) or {}).get("goes_with", []))
+
+    def save(self, recipe: Recipe, written: RecipeTips) -> None:
+        self._write(recipe.id, {"recipe_hash": recipe_hash(recipe), "tips": [t.model_dump() for t in written.tips],
+                                "goes_with": written.goes_with,
                                 "written_at": datetime.now(timezone.utc).isoformat(timespec="seconds")})
 
     def mark_failed(self, recipe: Recipe) -> None:
@@ -472,12 +482,12 @@ async def fill_tips(banks: list[tuple[list[Recipe], TipStore]], writer: TipWrite
             if written:
                 await asyncio.sleep(pause)
             try:
-                tips = await writer(recipe)
+                result = await writer(recipe)
             except AIError as exc:
                 log.warning("Couldn't write tips for %s (%s); will try again later", recipe.id, exc)
                 store.mark_failed(recipe)
                 return written
-            store.save(recipe, tips)
+            store.save(recipe, result)
             written += 1
-            log.info("Wrote %d tips for %s", len(tips), recipe.id)
+            log.info("Wrote %d tips for %s", len(result.tips), recipe.id)
     return written

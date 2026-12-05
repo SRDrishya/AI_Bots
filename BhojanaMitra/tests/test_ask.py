@@ -10,7 +10,7 @@ from app.models import Ingredient, Recipe, Step
 from app.services.ask import suggestion_terms
 from app.services.errors import AIError
 from app.services.learning import NewAnswer
-from app.services.faq import (TipDraft, TipStore, fact_qas, fill_tips, parse_knowledge, parse_people, scale_quantity,
+from app.services.faq import (RecipeTips, TipDraft, TipStore, fact_qas, fill_tips, parse_knowledge, parse_people, scale_quantity,
                               scale_recipe)
 from tests.test_app import ALICE, BOB, add, make_client
 
@@ -99,14 +99,16 @@ def test_tips_are_written_once_per_recipe_version(tmp_path):
 
     async def writer(r):
         calls.append(r.title)
-        return [TipDraft(question=f"What goes with {r.title}?", other_wordings=[f"Side dish for {r.title}"],
-                         answer="Raita.")]
+        return RecipeTips(tips=[TipDraft(question=f"What goes with {r.title}?",
+                                         other_wordings=[f"Side dish for {r.title}"], answer="Raita.")],
+                          goes_with=["Cucumber Raita"])
 
     tomato = recipe()
     assert asyncio.run(fill_tips([([tomato], store)], writer, pause=0)) == 1
     assert [(qa.id, qa.kind, qa.question, qa.generic) for qa in store.qas(tomato)] == [
         ("tomato-rice#tip-0.0", "tip", "What goes with Tomato Rice?", "What goes with it?"),
         ("tomato-rice#tip-0.1", "tip", "Side dish for Tomato Rice", "Side dish for it")]
+    assert store.goes_with("tomato-rice") == ["Cucumber Raita"]
     assert asyncio.run(fill_tips([([tomato], store)], writer, pause=0)) == 0   # nothing new
     changed = recipe(notes="Serve hot.")
     assert asyncio.run(fill_tips([([changed], store)], writer, pause=0)) == 1  # the recipe changed

@@ -39,6 +39,7 @@ from app.services.libraries import Libraries, Space
 from app.services.reader import MAX_UPLOAD_BYTES, SIZE_LIMITS_MB, UnsupportedFile
 from app.services.recipe_index import VectorIndex, local_embedder
 from app.services.saved import SavedRecipes
+from app.services.side_dishes import DishWriter, SideDishes, ai_dish_writer, is_ai_written, match_dish
 from app.services.search import SearchOutcome, search
 
 log = logging.getLogger(__name__)
@@ -59,6 +60,12 @@ def make_answerer(settings: Settings) -> Answerer | None:
     return ai_new_answer if "gemini" in ai.providers() else None
 
 
+def make_dish_writer(settings: Settings) -> DishWriter | None:
+    """Writes recipes for side dishes that aren't in the collection (Gemini only); None without a
+    Gemini key. Tests use a fake."""
+    return ai_dish_writer if "gemini" in ai.providers() else None
+
+
 def make_tip_writer(settings: Settings) -> TipWriter | None:
     """Writes each recipe's tips once, in the background, with Gemini only (its free allowance);
     None without a Gemini key. Tests use a fake."""
@@ -71,7 +78,9 @@ async def _tip_loop(app: FastAPI, writer: TipWriter, interval: float) -> None:
         await asyncio.sleep(interval)
         try:
             spaces = app.state.libraries.all_spaces()
-            await fill_tips([(s.library.list_recipes(), s.faq.tips) for s in spaces], writer)
+            banks = [(s.library.list_recipes(), s.faq.tips) for s in spaces]
+            await fill_tips(banks, writer)
+            await app.state.side_dishes.fill_missing(banks)   # side dishes not in the collection yet
         except Exception:   # never let the loop die
             log.exception("Writing recipe tips failed")
 
@@ -103,6 +112,8 @@ async def lifespan(app: FastAPI):
                                     VectorIndex(libraries.data_root / "knowledge" / "qa_index.json", libraries.embed),
                                     learned=shared_faq.learned, wordings=shared_faq.wordings)
     app.state.review = ReviewQueue(libraries.data_root / "shared" / "review.json")
+    app.state.side_dishes = SideDishes(libraries.shared.library, libraries.data_root / "shared" / "side_dishes.json",
+                                       make_dish_writer(settings))
     app.state.answerer = make_answerer(settings)
     app.state.admins = settings.admins
     tip_writer = make_tip_writer(settings)
@@ -192,7 +203,8 @@ def _public(recipe: Recipe, space: Space, user: User, saved_ids: set[str]) -> di
     data = PublicRecipe.model_validate(recipe, from_attributes=True).model_dump()
     added_by_me = (not space.is_shared) or space.library.uploaded_by(recipe.source_file) == user.uid
     saved = space.is_shared and recipe.id in saved_ids
-    return data | {"library": _library_name(space), "added_by_me": added_by_me, "saved": saved}
+    return data | {"library": _library_name(space), "added_by_me": added_by_me, "saved": saved,
+                   "ai_written": space.is_shared and is_ai_written(recipe)}
 
 
 RECIPE_SCOPES = ("mine", "all")
@@ -290,6 +302,67 @@ def search_recipes(request: Request, terms: list[str] = Query(default=[]), diet:
         results.append({"recipe": _public(recipe, space, user, saved_ids),"matched": r.matched_terms, "have": r.have,
                         "missing": r.missing, "checked": r.checked, "can_make": r.can_make})
     return {"mode": outcome.mode, "results": results}
+
+
+# ---------- goes well with ----------
+# Side dishes for a recipe (named by AI with its tips), linked to their recipes. A dish that isn't in
+# the collection is written by AI and added to the shared library (side_dishes.py).
+
+class SideDish(BaseModel):
+    name: str
+
+
+def _goes_with(spaces: list[Space], space: Space, recipe: Recipe) -> list[tuple[str, tuple[Space, Recipe] | None]]:
+    names = space.faq.tips.goes_with(recipe.id)
+    found = []
+    for name in names:
+        match = None
+        for candidate in spaces:   # the shared library first, then your own
+            hit = match_dish(name, [r for r in candidate.library.list_recipes() if r.id != recipe.id or candidate is not space])
+            if hit:
+                match = (candidate, hit)
+                break
+        found.append((name, match))
+    return found
+
+
+@app.get("/api/recipes/{library}/{recipe_id}/goes-with")
+def goes_with(library: str, recipe_id: str, request: Request, user: User = Depends(current_user)) -> list[dict]:
+    """[{name, recipe: {library, id, title} | null, can_write}]: can_write = no recipe yet, but one
+    can be written now (POST)."""
+    spaces = _libraries(request).visible_to(user.uid)
+    space = _space_named(spaces, library)
+    recipe = space.library.get_recipe(recipe_id) if space else None
+    if recipe is None:
+        raise HTTPException(404, {"reason": "not_found"})
+    side_dishes: SideDishes = request.app.state.side_dishes
+    return [{"name": name, "recipe": {"library": _library_name(m[0]), "id": m[1].id, "title": m[1].title} if m else None,
+             "can_write": m is None and side_dishes.can_write(name)}
+            for name, m in _goes_with(spaces, space, recipe)]
+
+
+@app.post("/api/recipes/{library}/{recipe_id}/goes-with")
+async def write_side_dish(library: str, recipe_id: str, body: SideDish, request: Request,
+                          user: User = Depends(current_user)) -> dict:
+    """Open a side dish of this recipe: its recipe, written by AI first if it isn't in the collection.
+    Only dishes this recipe lists can be asked for. Reason codes: not_found | cannot_write_now."""
+    spaces = _libraries(request).visible_to(user.uid)
+    space = _space_named(spaces, library)
+    recipe = space.library.get_recipe(recipe_id) if space else None
+    if recipe is None:
+        raise HTTPException(404, {"reason": "not_found"})
+    pairs = dict(_goes_with(spaces, space, recipe))
+    if body.name not in pairs:
+        raise HTTPException(404, {"reason": "not_found"})
+    if pairs[body.name]:
+        found_space, found = pairs[body.name]
+        return _public(found, found_space, user, _saved_ids(request, user))
+    written = await request.app.state.side_dishes.ensure(body.name, recipe)
+    if written is None:
+        raise HTTPException(503, {"reason": "cannot_write_now"})
+    shared = _libraries(request).shared
+    _keep(request.app, asyncio.create_task(asyncio.to_thread(shared.index.sync, shared.library.list_recipes())))
+    return _public(written, shared, user, _saved_ids(request, user))
 
 
 # ---------- cook along and kitchen timers ----------
@@ -633,6 +706,24 @@ def learned_list(request: Request, admin: User = Depends(current_admin)) -> list
         recipe = shared.library.get_recipe(item["recipe_id"]) if item["recipe_id"] else None
         items.append({**item, "recipe_title": recipe.title if recipe else None})
     return items
+
+
+@app.get("/api/admin/ai-recipes")
+def ai_recipes(request: Request, admin: User = Depends(current_admin)) -> list[dict]:
+    """Recipes written by AI for side dishes, newest first."""
+    recipes = [r for r in _libraries(request).shared.library.list_recipes() if is_ai_written(r)]
+    recipes.sort(key=lambda r: r.converted_at, reverse=True)
+    return [{"id": r.id, "title": r.title, "description": r.description, "written_at": r.converted_at}
+            for r in recipes]
+
+
+@app.delete("/api/admin/ai-recipes/{recipe_id}")
+async def remove_ai_recipe(recipe_id: str, request: Request, admin: User = Depends(current_admin)) -> dict:
+    """Remove an AI-written recipe; that dish won't be written again."""
+    recipe = _libraries(request).shared.library.get_recipe(recipe_id)
+    if recipe is None or not is_ai_written(recipe) or not await request.app.state.side_dishes.remove(recipe):
+        raise HTTPException(404, {"reason": "not_found"})
+    return {"deleted": True}
 
 
 @app.delete("/api/admin/learned/{item_id}")

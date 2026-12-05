@@ -98,6 +98,15 @@ export const api = {
   saveTimers: (timers) => request('/api/timers', {
     method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(timers),
   }),
+  /** Side dishes for a recipe: [{name, recipe: {library, id, title} | null, can_write}]. */
+  goesWith: (library, id) => request(`/api/recipes/${encodeURIComponent(library)}/${encodeURIComponent(id)}/goes-with`),
+  /** Open a side dish: its recipe, written by AI first if it's not in the collection. */
+  openSideDish: (library, id, name) => request(
+    `/api/recipes/${encodeURIComponent(library)}/${encodeURIComponent(id)}/goes-with`,
+    { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name }) },
+  ),
+  aiRecipes: () => request('/api/admin/ai-recipes'),
+  removeAiRecipe: (id) => request(`/api/admin/ai-recipes/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   uploadRules: () => request('/api/uploads/rules'),
   /** visibility: 'private' (only me) or 'shared' (everyone). */
   upload: (files, visibility) => {

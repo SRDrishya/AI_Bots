@@ -3,6 +3,7 @@ import { Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import { useAuth } from './auth.jsx'
 import { ChatBotProvider } from './components/ChatBot.jsx'
 import { TimersProvider, TimersTray } from './timers.jsx'
+import { RecipeOpenerContext } from './recipeOpener.js'
 import Header from './components/Header.jsx'
 import RecipeDetail from './components/RecipeDetail.jsx'
 import BrowsePage from './pages/BrowsePage.jsx'
@@ -51,6 +52,7 @@ export default function App() {
   }, [pathname])
 
   return (
+    <RecipeOpenerContext.Provider value={openRecipe}>
     <TimersProvider enabled={Boolean(user)}>
     <ChatBotProvider enabled={Boolean(user)} onBeforeAsk={closeRecipe} onOpenRecipe={openRecipe}>
       <Header />
@@ -78,5 +80,6 @@ export default function App() {
       {user && <TimersTray />}
     </ChatBotProvider>
     </TimersProvider>
+    </RecipeOpenerContext.Provider>
   )
 }

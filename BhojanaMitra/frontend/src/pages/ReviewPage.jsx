@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { api } from '../api.js'
 import { REVIEW_MESSAGES, reviewError } from '../messages.js'
+import { useOpenRecipe } from '../recipeOpener.js'
 
 /** One new question: edit the wording and answer, then approve or reject. */
 function PendingItem({ item, onDone }) {
@@ -60,13 +61,16 @@ export default function ReviewPage() {
   const [tab, setTab] = useState('pending')
   const [pending, setPending] = useState([])
   const [approved, setApproved] = useState([])
+  const [aiRecipes, setAiRecipes] = useState([])
+  const openRecipe = useOpenRecipe()
   const [state, setState] = useState('loading')   // loading | ready | not_admin | failed
 
   const load = useCallback(async () => {
     try {
-      const [waiting, done] = await Promise.all([api.reviewList(), api.learnedList()])
+      const [waiting, done, written] = await Promise.all([api.reviewList(), api.learnedList(), api.aiRecipes()])
       setPending(waiting)
       setApproved(done)
+      setAiRecipes(written)
       setState('ready')
     } catch (failure) {
       setState(failure?.detail?.reason === 'not_admin' ? 'not_admin' : 'failed')
@@ -81,6 +85,16 @@ export default function ReviewPage() {
     load()
   }
 
+  const removeRecipe = async (recipe) => {
+    if (!window.confirm(REVIEW_MESSAGES.confirmRemoveRecipe(recipe.title))) return
+    try { await api.removeAiRecipe(recipe.id) } catch { /* already gone */ }
+    load()
+  }
+  const showRecipe = async (id) => {
+    try { openRecipe(await api.recipe('shared', id)) } catch { /* removed since */ }
+  }
+  const shortDate = (iso) => new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })
+
   return (
     <>
       <section className="page-head">
@@ -92,7 +106,7 @@ export default function ReviewPage() {
       {state === 'ready' && (
         <section className="review">
           <div className="filter-tabs" role="tablist">
-            {[['pending', pending.length], ['approved', approved.length]].map(([name, count]) => (
+            {[['pending', pending.length], ['approved', approved.length], ['aiRecipes', aiRecipes.length]].map(([name, count]) => (
               <button key={name} type="button" role="tab" aria-selected={tab === name}
                 className={tab === name ? 'active' : ''} onClick={() => setTab(name)}>
                 {REVIEW_MESSAGES[name]} <span className="count">{count}</span>
@@ -120,6 +134,25 @@ export default function ReviewPage() {
               </article>
             ))
             : <div className="empty">{REVIEW_MESSAGES.nothingApproved}</div>)}
+          {tab === 'aiRecipes' && (
+            <>
+              <p className="hint">{REVIEW_MESSAGES.aiIntro}</p>
+              {aiRecipes.length ? aiRecipes.map((recipe) => (
+                <article className="review-item" key={recipe.id}>
+                  <div className="review-meta"><span>{REVIEW_MESSAGES.written(shortDate(recipe.written_at))}</span></div>
+                  <h3>
+                    <button type="button" className="link-btn" onClick={() => showRecipe(recipe.id)}>{recipe.title}</button>
+                  </h3>
+                  {recipe.description && <p className="review-answer">{recipe.description}</p>}
+                  <div className="review-actions">
+                    <button type="button" className="btn btn-ghost" onClick={() => removeRecipe(recipe)}>
+                      {REVIEW_MESSAGES.remove}
+                    </button>
+                  </div>
+                </article>
+              )) : <div className="empty">{REVIEW_MESSAGES.nothingAi}</div>}
+            </>
+          )}
         </section>
       )}
     </>

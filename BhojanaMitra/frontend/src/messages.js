@@ -210,6 +210,11 @@ export const REVIEW_MESSAGES = {
   intro: 'New questions people asked. Approved ones are added to the shared answers for everyone.',
   pending: 'Waiting',
   approved: 'Approved',
+  aiRecipes: 'AI-written recipes',
+  nothingAi: 'No AI-written recipes yet.',
+  aiIntro: 'Written by AI for side dishes that weren’t in the collection. Removed ones aren’t written again.',
+  written: (date) => `written ${date}`,
+  confirmRemoveRecipe: (title) => `Remove the ${title} recipe? It won’t be written again.`,
   nothingPending: 'Nothing waiting for review.',
   nothingApproved: 'Nothing approved yet.',
   general: 'General question',
@@ -237,6 +242,18 @@ export const REVIEW_MESSAGES = {
 export const reviewError = (error) => REVIEW_MESSAGES.errors[error?.detail?.reason] ?? REVIEW_MESSAGES.fallbackError
 
 export const askError = (error) => ASK_MESSAGES.errors[error?.detail?.reason] ?? ASK_MESSAGES.fallbackError
+
+export const GOES_WITH_MESSAGES = {
+  title: 'Goes well with',
+  open: (title) => `Open the ${title} recipe`,
+  write: 'Not in the recipes yet: tap and BhojanaMitra will write it (about a minute)',
+  writing: (name) => `✨ Writing ${name}…`,
+  notYet: 'Not in the recipes yet',
+  writeFailed: 'Couldn’t write that recipe right now. Please try again later.',
+  openFailed: 'Couldn’t open that recipe. Please try again.',
+  aiWritten: '✨ AI-written recipe',
+  aiWrittenHint: 'Written by AI as a side dish suggestion. Check amounts and times as you cook.',
+}
 
 export const TIMER_MESSAGES = {
   title: 'Kitchen timers',

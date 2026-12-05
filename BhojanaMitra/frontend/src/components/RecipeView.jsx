@@ -4,7 +4,8 @@ import { api } from '../api.js'
 import { COOK_MESSAGES, SAVE_MESSAGES, TIMER_MESSAGES } from '../messages.js'
 import { formatClock, isRinging, remainingMs, useTimers } from '../timers.jsx'
 import { recipeMeta } from './recipeText.js'
-import { DietBadge, LibraryLabel } from './RecipeCard.jsx'
+import GoesWith from './GoesWith.jsx'
+import { AiWrittenBadge, DietBadge, LibraryLabel } from './RecipeCard.jsx'
 import RecipeAsk from './RecipeAsk.jsx'
 import TimeBadge from './TimeBadge.jsx'
 
@@ -82,7 +83,7 @@ export default function RecipeView({ recipe, have = null, onRecipeChanged, headE
         {headExtra}
         <h2 id={titleId}>{recipe.title}</h2>
         <div className="card-badges">
-          <DietBadge recipe={recipe} /><TimeBadge recipe={recipe} large /><LibraryLabel recipe={recipe} />
+          <DietBadge recipe={recipe} /><TimeBadge recipe={recipe} large /><LibraryLabel recipe={recipe} /><AiWrittenBadge recipe={recipe} />
         </div>
         <p>{[recipe.description, meta].filter(Boolean).join(' — ')}</p>
         <div className="tags">{recipe.tags.map((tag) => <span key={tag}>{tag}</span>)}</div>
@@ -131,6 +132,7 @@ export default function RecipeView({ recipe, have = null, onRecipeChanged, headE
           </>
         )}
 
+        <GoesWith recipe={recipe} />
         <RecipeAsk recipe={recipe} />
       </div>
     </>

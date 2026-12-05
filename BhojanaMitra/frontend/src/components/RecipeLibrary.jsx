@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom'
 import { api } from '../api.js'
 import { BROWSE_MESSAGES, DIET_FILTER, LIBRARY_LABELS, LOAD_RECIPES_FAILED, SAVE_MESSAGES } from '../messages.js'
 import DietFilter, { matchesDiet, useDietPreference } from './DietFilter.jsx'
-import { DietBadge, LibraryLabel, recipeKey } from './RecipeCard.jsx'
+import { AiWrittenBadge, DietBadge, LibraryLabel, recipeKey } from './RecipeCard.jsx'
 import RecipeView from './RecipeView.jsx'
 import TimeBadge from './TimeBadge.jsx'
 import UploadRecipes from './UploadRecipes.jsx'
@@ -189,7 +189,7 @@ export default function RecipeLibrary({ scope = 'mine', changes = 0 }) {
                         <DietBadge recipe={recipe} />
                       </span>
                       <span className="row-badges">
-                        <TimeBadge recipe={recipe} /><LibraryLabel recipe={recipe} />
+                        <TimeBadge recipe={recipe} /><LibraryLabel recipe={recipe} /><AiWrittenBadge recipe={recipe} />
                       </span>
                     </button>
                     <BookmarkButton recipe={recipe} onToggle={toggleSaved} />

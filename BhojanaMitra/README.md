@@ -111,6 +111,28 @@ are reason codes (`empty_question`, `question_too_long`, `bad_diet`, `not_found`
 `POST /api/admin/review/{id}/approve` `{question, answer}`, `POST /api/admin/review/{id}/reject`,
 `GET /api/admin/learned`, `DELETE /api/admin/learned/{id}` (others get `not_admin`).
 
+## Goes well with (side dishes)
+
+When a recipe's tips are written (once per recipe, Gemini), the AI also lists 2-4 dishes it goes well
+with, starting with the ones its notes mention ("Cucumber Raita", "Potato Fry"). They're shown under
+**Goes well with** on the recipe:
+
+- A dish in the collection (same name, a name containing every word, e.g. "Raita" -> "Cucumber Raita",
+  or a close spelling; `match_dish()` in `app/services/side_dishes.py`) opens its recipe.
+- A dish that isn't there is **written by AI and added to the shared library**: in the background,
+  one at a time after the tips, so most links already work; or straight away when someone taps it
+  (about a minute; two people tapping the same dish share one AI call). Gemini only, so it stays in
+  the free allowance; if it can't (busy, allowance used up), it tries again 30 minutes later.
+- AI-written recipes are saved as readable Markdown in `recipes/shared/ai-written/` (edit or delete
+  like any recipe file), carry a **✨ AI-written recipe** label, and are listed on the Review page
+  (**AI-written recipes** tab), where admins can open or remove them. A removed dish isn't written
+  again (`data/shared/side_dishes.json`).
+
+`GET /api/recipes/{library}/{id}/goes-with` -> `[{name, recipe, can_write}]`;
+`POST /api/recipes/{library}/{id}/goes-with` `{name}` opens it (writing it first if needed; only that
+recipe's own side dishes; `cannot_write_now` if the AI can't right now). Admins:
+`GET /api/admin/ai-recipes`, `DELETE /api/admin/ai-recipes/{id}`.
+
 ## Cook along and kitchen timers
 
 **👩‍🍳 Cook along** on any recipe opens `/cook/<library>/<id>`:
@@ -299,6 +321,7 @@ app/
     faq.py              the ready-made questions and answers: recipe facts, AI tips, knowledge files
     learning.py         new questions: AI answer, review list, approved Q&A, learned wordings
     cooking.py          cook along: scaled plan with ingredients per step; saved session and timers
+    side_dishes.py      goes well with: side dishes matched to recipes, missing ones written by AI
     chats.py            each person's saved questions and answers
     saved.py            shared recipes each person saved
     recipe_index.py     semantic index over the recipes (local embeddings)
