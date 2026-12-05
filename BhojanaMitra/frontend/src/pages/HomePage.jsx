@@ -1,8 +1,10 @@
 import { Link } from 'react-router-dom'
+import { useChatBot } from '../components/ChatBot.jsx'
 import PantryCard from '../components/PantryCard.jsx'
 import Roadmap from '../components/Roadmap.jsx'
 
 export default function HomePage({ onOpenRecipe }) {
+  const { openChat } = useChatBot()
   return (
     <>
       <section className="hero">
@@ -18,7 +20,8 @@ export default function HomePage({ onOpenRecipe }) {
         Want to look through everything? <Link to="/browse">Browse all recipes →</Link>
         {' · '}Your uploads and saved ones are in <Link to="/recipes">My recipes</Link>.
         <br />
-        Have a cooking question? <Link to="/ask">Ask BhojanaMitra →</Link>
+        Have a cooking question?{' '}
+        <button type="button" className="link-btn" onClick={openChat}>Ask BhojanaMitra 💬</button>
       </p>
       <Roadmap />
     </>

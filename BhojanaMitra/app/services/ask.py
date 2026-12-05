@@ -7,21 +7,18 @@
     about one recipe) or every recipe you can see, plus the general kitchen knowledge. Recipes named
     in the question, or the one the last answer was about, count a little extra, and a follow-up
     like "how long does it take?" is matched against that recipe's questions in their "it" form.
-  - If nothing is close enough, the reply says so, offers the closest questions to try, and the
-    question is noted (data/unanswered.jsonl) so an answer can be added.
+  - If nothing is close enough, the API answers with AI and puts the question on the review list
+    (learning.py); the reply here says "unanswered" and offers the closest questions to try.
 """
 from __future__ import annotations
 
-import json
 import re
-import threading
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
-from pathlib import Path
 from typing import Literal
 
 from app.models import Recipe
 from app.services.faq import QA, parse_people, scale_recipe
+from app.services.learning import base_id
 from app.services.search import normalize
 
 # Similarity of a question to a stored question (bge-small, both embedded the same way). Measured on
@@ -34,13 +31,15 @@ CONTEXT_BOOST = 0.03       # a Q&A of a recipe named in the question, or the one
 MAX_RELATED = 3
 MAX_SUGGESTED = 5
 
-ReplyKind = Literal["recipe", "tip", "general", "scaled", "suggest", "need_recipe", "unanswered"]
+ReplyKind = Literal["recipe", "tip", "general", "scaled", "suggest", "need_recipe", "unanswered",
+                    "ai", "off_topic"]
 
 
 @dataclass
 class Candidate:
     qa: QA
     recipe_key: tuple[str, str] | None = None   # (library, recipe id) for recipe Q&A
+    store: str = "shared"                        # which library's wordings it learns into: shared | mine
 
 
 @dataclass
@@ -50,6 +49,9 @@ class Reply:
     matched_question: str | None = None
     recipe_keys: list[tuple[str, str]] = field(default_factory=list)   # the recipe(s) the answer is about
     related: list[str] = field(default_factory=list)
+    qa_ref: dict | None = None        # {"store", "id"}: the stored Q&A that answered (for 👍 / 👎)
+    review_id: str | None = None      # an AI answer waiting for review
+    about: tuple[str, str] | None = None   # the one recipe the question was about, if any
 
 
 def _title_names(title: str) -> list[str]:
@@ -117,35 +119,20 @@ def best_answer(candidates: list[Candidate], scores: dict[int, float], context: 
     ranked.sort(key=lambda item: -item[0])
 
     def others(skip: QA | None, minimum: float) -> list[str]:
-        seen = {skip.question, skip.answer} if skip else set()
+        seen = {skip.display, skip.answer} if skip else set()
         questions = []
         for score, candidate in ranked:
             if score < minimum or len(questions) == MAX_RELATED:
                 break
             qa = candidate.qa
-            if qa.question not in seen and qa.answer not in seen:   # one wording per answer
-                seen.update((qa.question, qa.answer))
-                questions.append(qa.question)
+            if qa.display not in seen and qa.answer not in seen:   # one wording per answer
+                seen.update((qa.display, qa.answer))
+                questions.append(qa.display)
         return questions
 
     if ranked and ranked[0][0] >= ANSWER_MIN:
         top = ranked[0][1]
-        return Reply(top.qa.kind, top.qa.answer, matched_question=top.qa.question,
-                     recipe_keys=[top.recipe_key] if top.recipe_key else [], related=others(top.qa, RELATED_MIN))
+        return Reply(top.qa.kind, top.qa.answer, matched_question=top.qa.display,
+                     recipe_keys=[top.recipe_key] if top.recipe_key else [], related=others(top.qa, RELATED_MIN),
+                     qa_ref={"store": top.store, "id": base_id(top.qa.id)})
     return Reply("unanswered", related=others(None, TRY_MIN))
-
-
-class UnansweredLog:
-    """Questions nobody had an answer for, so answers can be added (no user ids are kept)."""
-
-    def __init__(self, path: Path):
-        self.path = path
-        self._lock = threading.Lock()
-
-    def add(self, question: str, recipe_title: str | None) -> None:
-        line = json.dumps({"question": question, "recipe": recipe_title,
-                           "at": datetime.now(timezone.utc).isoformat(timespec="seconds")}, ensure_ascii=False)
-        with self._lock:
-            self.path.parent.mkdir(parents=True, exist_ok=True)
-            with self.path.open("a", encoding="utf-8") as file:
-                file.write(line + "\n")

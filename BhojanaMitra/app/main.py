@@ -27,11 +27,13 @@ from app.config import FRONTEND_DIST, Settings, get_settings
 
 from app.models import PublicRecipe, Recipe, diet_group
 from app.services import ai
-from app.services.ask import (MAX_SUGGESTED, Candidate, Reply, UnansweredLog, best_answer, mentioned, scaled_reply,
+from app.services.ask import (ANSWER_MIN, MAX_SUGGESTED, Candidate, Reply, best_answer, mentioned, scaled_reply,
                               suggestion_terms, without_dish_name)
 from app.services.auth import Authenticator, AuthError, User, firebase_verifier
 from app.services.chats import Chat, ChatMessage, ChatStore, RecipeRef, new_chat, now
+from app.services.errors import AIError
 from app.services.faq import GENERIC, Knowledge, TipWriter, ai_tip_writer, fact_qas, fill_tips
+from app.services.learning import Answerer, ReviewQueue, ai_new_answer, base_id, same_question
 from app.services.libraries import Libraries, Space
 from app.services.reader import MAX_UPLOAD_BYTES, SIZE_LIMITS_MB, UnsupportedFile
 from app.services.recipe_index import VectorIndex, local_embedder
@@ -48,6 +50,12 @@ def make_authenticator(settings: Settings) -> Authenticator:
 
 def make_libraries(settings: Settings) -> Libraries:
     return Libraries(settings.recipes_dir, settings.data_dir, local_embedder(settings.data_dir / "models"))
+
+
+def make_answerer(settings: Settings) -> Answerer | None:
+    """Answers new questions (no stored answer yet) with Gemini only, so it stays in the free
+    allowance; None without a Gemini key. Tests use a fake."""
+    return ai_new_answer if "gemini" in ai.providers() else None
 
 
 def make_tip_writer(settings: Settings) -> TipWriter | None:
@@ -88,9 +96,13 @@ async def lifespan(app: FastAPI):
     app.state.libraries = libraries
     app.state.saved = SavedRecipes(libraries.data_root)
     app.state.chats = ChatStore(libraries.data_root)
+    shared_faq = libraries.shared.faq
     app.state.knowledge = Knowledge(settings.knowledge_dir,
-                                    VectorIndex(libraries.data_root / "knowledge" / "qa_index.json", libraries.embed))
-    app.state.unanswered = UnansweredLog(libraries.data_root / "unanswered.jsonl")
+                                    VectorIndex(libraries.data_root / "knowledge" / "qa_index.json", libraries.embed),
+                                    learned=shared_faq.learned, wordings=shared_faq.wordings)
+    app.state.review = ReviewQueue(libraries.data_root / "shared" / "review.json")
+    app.state.answerer = make_answerer(settings)
+    app.state.admins = settings.admins
     tip_writer = make_tip_writer(settings)
     if tip_writer:
         _keep(app, asyncio.create_task(_tip_loop(app, tip_writer, settings.tip_seconds)))
@@ -144,9 +156,20 @@ def health() -> dict:
     return {"status": "ok", "app": "BhojanaMitra"}
 
 
+def _is_admin(request: Request, user: User) -> bool:
+    admins = request.app.state.admins
+    return bool((user.email and user.email.lower() in admins) or (user.phone and user.phone in admins))
+
+
+def current_admin(request: Request, user: User = Depends(current_user)) -> User:
+    if not _is_admin(request, user):
+        raise HTTPException(403, {"reason": "not_admin"})
+    return user
+
+
 @app.get("/api/me")
-def me(user: User = Depends(current_user)) -> dict:
-    return {"name": user.name, "email": user.email, "phone": user.phone}
+def me(request: Request, user: User = Depends(current_user)) -> dict:
+    return {"name": user.name, "email": user.email, "phone": user.phone, "is_admin": _is_admin(request, user)}
 
 
 # ---------- recipes ----------
@@ -359,19 +382,24 @@ def _answer(spaces: list[Space], knowledge: Knowledge, question: str, chat: Chat
         for qa in all_qas:
             if qa.recipe_id not in wanted or qa.id not in found:
                 continue
+            if space.faq.wordings.blocked(base_id(qa.id), question):   # someone said 👎 to this match
+                continue
             score = found[qa.id]
             if (library, qa.recipe_id) in talked_about and qa.id + GENERIC in found_as_it:
                 score = found_as_it[qa.id + GENERIC]
             scores[len(candidates)] = score
-            candidates.append(Candidate(qa, (library, qa.recipe_id)))
+            candidates.append(Candidate(qa, (library, qa.recipe_id), store=library))
 
     general = knowledge.qas()
     found = knowledge.index.scores(question, {qa.id: qa.document for qa in general}, symmetric=True)
     for qa in general:
-        if qa.id in found:
+        if qa.id in found and not knowledge.wordings.blocked(base_id(qa.id), question):
             scores[len(candidates)] = found[qa.id]
             candidates.append(Candidate(qa))
-    return best_answer(candidates, scores, context)
+    reply = best_answer(candidates, scores, context)
+    if len(focus) == 1:
+        reply.about = (_library_name(focus[0][0]), focus[0][1].id)
+    return reply
 
 
 @app.post("/api/ask")
@@ -408,14 +436,152 @@ async def ask(body: AskRequest, request: Request, user: User = Depends(current_u
 
     reply = await asyncio.to_thread(_answer, spaces, request.app.state.knowledge, question, chat, body.diet)
     if reply.kind == "unanswered":
-        request.app.state.unanswered.add(question, chat.recipe.title if chat.recipe else None)
+        reply = await _new_answer(request, user, spaces, question, reply)
     found = [(library, _find_recipe(spaces, library, recipe_id)) for library, recipe_id in reply.recipe_keys]
     recipes = [_ref(library, recipe) for library, recipe in found if recipe]
     chat.messages.append(ChatMessage(role="user", text=question, at=now()))
     chat.messages.append(ChatMessage(role="assistant", kind=reply.kind, text=reply.text,
                                      matched_question=reply.matched_question, recipes=recipes,
-                                     related=reply.related, at=now()))
+                                     related=reply.related, qa_ref=reply.qa_ref, review_id=reply.review_id,
+                                     at=now()))
     return store.save(user.uid, chat).model_dump()
+
+
+async def _new_answer(request: Request, user: User, spaces: list[Space], question: str, unanswered: Reply) -> Reply:
+    """No stored answer: answer with AI (Gemini only) and learn from it.
+      - about a private recipe: kept in that person's own learned Q&A straight away;
+      - otherwise: put on the review list (an admin approves it before everyone gets it). The same
+        question asked again before review gets the same answer, without asking the AI again.
+    Without AI (no key, busy, allowance used up) the question still goes on the review list, for the
+    admin to answer. Off-topic questions are declined and not kept."""
+    library, recipe_id = unanswered.about or (None, None)
+    space = _space_named(spaces, library) if library else None
+    recipe = space.library.get_recipe(recipe_id) if space else None
+    private = bool(recipe and not space.is_shared)
+    keys = [(library, recipe.id)] if recipe else []
+    review: ReviewQueue = request.app.state.review
+
+    if not private:
+        earlier = await asyncio.to_thread(review.find, question, recipe.id if recipe else None,
+                                          _libraries(request).embed, ANSWER_MIN)
+        if earlier and earlier["status"] == "pending":
+            review.asked_again(earlier["id"])
+            if earlier["answer"]:
+                return Reply("ai", earlier["answer"], recipe_keys=keys, review_id=earlier["id"])
+            return unanswered
+        if earlier:   # rejected before: answered again below, but not put back on the list
+            review = None
+
+    answerer: Answerer | None = request.app.state.answerer
+    result = None
+    if answerer:
+        try:
+            result = await answerer(question, recipe)
+        except AIError as exc:
+            log.warning("Couldn't answer a new question with AI: %s", exc)   # the page only gets a kind
+    if result is not None and not result.on_topic:
+        return Reply("off_topic")
+    answer = result.answer.strip() if result and result.answer.strip() else None
+    faq_question = (result.faq_question.strip() if result else "") or question
+    if private:
+        if answer:
+            space.faq.learned.add(faq_question, answer, recipe.id)
+            return Reply("ai", answer, recipe_keys=keys)
+        return unanswered
+    item = review.add(faq_question, question, answer, recipe) if review else None
+    if answer:
+        return Reply("ai", answer, recipe_keys=keys, review_id=item["id"] if item else None)
+    return unanswered
+
+
+class Feedback(BaseModel):
+    helpful: bool
+
+
+@app.post("/api/chats/{chat_id}/messages/{index}/feedback")
+def answer_feedback(chat_id: str, index: int, body: Feedback, request: Request,
+                    user: User = Depends(current_user)) -> dict:
+    """👍 / 👎 on an answer. 👍 on an answer to a differently worded question teaches that wording;
+    👎 stops that wording from matching that answer again. Counted on the review list for AI answers."""
+    store = _chats(request)
+    chat = store.get(user.uid, chat_id)
+    if chat is None or not (0 < index < len(chat.messages)) or chat.messages[index].role != "assistant":
+        raise HTTPException(404, {"reason": "not_found"})
+    message, question = chat.messages[index], chat.messages[index - 1].text or ""
+    if message.feedback is None:
+        if message.qa_ref:
+            spaces = _libraries(request).visible_to(user.uid)
+            space = _space_named(spaces, message.qa_ref["store"])
+            if space:
+                wordings = space.faq.wordings
+                if body.helpful and not same_question(question, message.matched_question or ""):
+                    wordings.add(message.qa_ref["id"], question)
+                elif not body.helpful:
+                    wordings.block(message.qa_ref["id"], question)
+        if message.review_id:
+            request.app.state.review.update(message.review_id, **({"helpful": 1} if body.helpful else {"not_helpful": 1}))
+        message.feedback = "up" if body.helpful else "down"
+        store.save(user.uid, chat)
+    return chat.model_dump()
+
+
+# ---------- reviewing new questions (admins) ----------
+# Admins are listed in ADMINS in .env (emails and/or mobile numbers). Reason code: not_admin.
+
+class Approval(BaseModel):
+    question: str
+    answer: str
+
+
+@app.get("/api/admin/review")
+def review_list(request: Request, admin: User = Depends(current_admin)) -> list[dict]:
+    """New questions waiting for review: most asked first."""
+    return request.app.state.review.pending()
+
+
+@app.post("/api/admin/review/{item_id}/approve")
+def approve_question(item_id: str, body: Approval, request: Request, admin: User = Depends(current_admin)) -> dict:
+    """Add the (possibly edited) question and answer to the shared Q&A for everyone."""
+    review: ReviewQueue = request.app.state.review
+    item = review.get(item_id)
+    if item is None or item["status"] != "pending":
+        raise HTTPException(404, {"reason": "not_found"})
+    question, answer = " ".join(body.question.split()), body.answer.strip()
+    if not question or not answer:
+        raise HTTPException(400, {"reason": "empty_answer"})
+    shared = _libraries(request).shared
+    recipe_id = item["recipe_id"]
+    if recipe_id and shared.library.get_recipe(recipe_id) is None:
+        raise HTTPException(409, {"reason": "recipe_gone"})
+    learned = shared.faq.learned.add(question, answer, recipe_id)
+    review.remove(item_id)
+    return learned
+
+
+@app.post("/api/admin/review/{item_id}/reject")
+def reject_question(item_id: str, request: Request, admin: User = Depends(current_admin)) -> dict:
+    """Keep it out of the shared Q&A. Asked again later, it's answered but not listed again."""
+    if request.app.state.review.update(item_id, status="rejected") is None:
+        raise HTTPException(404, {"reason": "not_found"})
+    return {"rejected": True}
+
+
+@app.get("/api/admin/learned")
+def learned_list(request: Request, admin: User = Depends(current_admin)) -> list[dict]:
+    """Approved questions in the shared Q&A, newest first, with the recipe title."""
+    shared = _libraries(request).shared
+    items = []
+    for item in reversed(shared.faq.learned.read()):
+        recipe = shared.library.get_recipe(item["recipe_id"]) if item["recipe_id"] else None
+        items.append({**item, "recipe_title": recipe.title if recipe else None})
+    return items
+
+
+@app.delete("/api/admin/learned/{item_id}")
+def remove_learned(item_id: str, request: Request, admin: User = Depends(current_admin)) -> dict:
+    if not _libraries(request).shared.faq.learned.remove(item_id):
+        raise HTTPException(404, {"reason": "not_found"})
+    return {"deleted": True}
 
 
 @app.get("/api/ask/questions")

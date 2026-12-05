@@ -47,12 +47,14 @@ understands three kinds (`app/services/search.py`), tried in this order:
 
 ## Asking about recipes
 
-Asking is free for everyone, unlimited and instant: **no AI runs while someone waits**. Answers come
-from ready-made questions and answers (`app/services/faq.py`), found with the same small local
-search model as recipe search (the retrieval part of RAG). Two ways in, both in English:
+Asking is free for everyone and unlimited. Answers come from ready-made questions and answers (`app/services/faq.py`), found with the same small local
+search model as recipe search (the retrieval part of RAG). It's a chat bot, in English:
 
-- **Ask about this recipe**: a button at the end of every recipe (pop-up and side panel).
-- **Ask** (`/ask`, in the top menu): any cooking question; the All / Veg / Non-veg switch applies.
+- **💬 Ask** bubble in the bottom-right corner of every page (signed in): opens a chat panel that stays
+  open while you move between pages (full screen on phones). Any cooking question; the All / Veg /
+  Non-veg switch applies. **🗂 Chats** lists your saved chats, **＋ New** starts another.
+- **Ask about this recipe**: a button at the end of every recipe (pop-up and side panel) opens the
+  bubble on that recipe's chat. From the pop-up, the pop-up closes first so the chat isn't covered.
 
 Where answers come from:
 
@@ -80,18 +82,34 @@ Where answers come from:
   both sides, so "what goes with it?" finds "What goes with Tomato Rice?". An answer needs a
   similarity of 0.78 (`ANSWER_MIN` in `app/services/ask.py`, measured: rewordings score 0.80-0.99,
   unrelated questions at most 0.62). Close misses are offered as questions to tap.
-- **No answer yet**: the page says so and offers the closest questions. The question is added to
-  `data/unanswered.jsonl` (question, recipe, time; no user id): good questions to answer in
-  `knowledge/`.
+- **New questions (learning)** (`app/services/learning.py`): when nothing stored is close enough,
+  Gemini answers it straight away (free allowance only, never Claude; 20 seconds per model), labelled
+  **✨ New answer, not checked by our team yet**. The question (tidied by the AI, personal details
+  left out) and answer go on the **review list**, `data/shared/review.json`; anyone asking the same
+  thing before review gets that answer without another AI call. If the AI is busy or the allowance is
+  used up, the page says the question was noted, and it goes on the list without an answer for the
+  admin to write. Questions that aren't about cooking are declined and not kept.
+- **Review page** (`/review`, in the menu under your name, only for `ADMINS` in `.env`): waiting
+  questions, most asked first, with 👍 / 👎 counts. Edit the question and answer, then **Approve**
+  (added to `data/shared/learned.json`: a stored answer for everyone from then on) or **Reject**
+  (asked again later it's answered, but not listed again). Approved ones can be removed.
+- **Private recipes**: questions about someone's private recipe never go on the shared list; the AI
+  answer is kept in that person's own `data/users/<id>/learned.json` straight away.
+- **👍 / 👎** under every answer: 👍 on an answer to a differently worded question adds those words to
+  `wordings.json`, so they match directly next time; 👎 stops that wording from matching that answer
+  again. Wordings are only used for matching; other people always see the original question.
 
 Chats are saved per person in `data/users/<user id>/chats.json` (100 chats, 60 messages each; older
-ones are dropped), listed on the Ask page, and can be deleted there. There's one chat per recipe;
+ones are dropped), listed under 🗂 Chats in the chat bubble, and can be deleted there. There's one chat per recipe;
 asking about that recipe again continues it.
 
 `POST /api/ask` `{question, chat_id?, recipe?: {library, id}, diet?}` returns the whole chat;
 `GET /api/ask/questions[?library=&recipe_id=]` gives questions to start with; `GET /api/chats`,
 `GET /api/chats/{id}`, `GET /api/chats/for-recipe/{library}/{id}`, `DELETE /api/chats/{id}`. Errors
 are reason codes (`empty_question`, `question_too_long`, `bad_diet`, `not_found`).
+`POST /api/chats/{id}/messages/{index}/feedback` `{helpful}`. Admins: `GET /api/admin/review`,
+`POST /api/admin/review/{id}/approve` `{question, answer}`, `POST /api/admin/review/{id}/reject`,
+`GET /api/admin/learned`, `DELETE /api/admin/learned/{id}` (others get `not_admin`).
 
 ## Signing in
 
@@ -251,6 +269,7 @@ app/
     search.py           one search box: dish names, ingredients, ideas
     ask.py              Ask: finds the best stored answer, scaling, recipe ideas, unanswered questions
     faq.py              the ready-made questions and answers: recipe facts, AI tips, knowledge files
+    learning.py         new questions: AI answer, review list, approved Q&A, learned wordings
     chats.py            each person's saved questions and answers
     saved.py            shared recipes each person saved
     recipe_index.py     semantic index over the recipes (local embeddings)
@@ -262,11 +281,12 @@ recipes/                recipe files: shared/ and users/<user id>/
 knowledge/              general kitchen questions and answers for Ask (Markdown)
 data/                   converted recipes and search indexes, same layout (generated, not in git)
 frontend/               React UI (Vite + React Router)
-  src/App.jsx           routes: /login, / (find a recipe), /browse, /ask, /recipes (my recipes); sign-in required
-  src/pages/            LoginPage, HomePage (search + roadmap), BrowsePage, AskPage, RecipesPage
+  src/App.jsx           routes: /login, / (find a recipe), /browse, /recipes (my recipes), /review (admins);
+                        sign-in required. Wraps every page in the chat bubble (ChatBot)
+  src/pages/            LoginPage, HomePage (search + roadmap), BrowsePage, RecipesPage, ReviewPage
   src/firebase.js, src/auth.jsx   Firebase sign-in and who is signed in
   src/components/       Header, PantryCard (search box), SearchResults, RecipeLibrary, UploadRecipes,
-                        RecipeCard, RecipeView, RecipeDetail, AskChat, RecipeAsk, DietFilter, Roadmap,
+                        RecipeCard, RecipeView, RecipeDetail, ChatBot, AskChat, RecipeAsk, DietFilter, Roadmap,
                         TimeBadge, LiveClock
   src/api.js            calls to the backend
   src/styles.css        kitchen colour palette

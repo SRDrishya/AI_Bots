@@ -35,6 +35,7 @@ class Settings:
     anthropic_model: str
     ai_provider: str       # main provider; the other one (if its key is set) is the fallback
     firebase_project_id: str   # sign-in (Google, mobile OTP); empty = nobody can sign in
+    admins: frozenset[str]     # emails / phone numbers (lowercase) allowed to review new questions
 
 
 def _int_env(name: str, default: int) -> int:
@@ -68,4 +69,5 @@ def get_settings() -> Settings:
         anthropic_model=os.getenv("ANTHROPIC_MODEL", "").strip() or DEFAULT_ANTHROPIC_MODEL,
         ai_provider=_ai_provider(),
         firebase_project_id=os.getenv("FIREBASE_PROJECT_ID", "").strip(),
+        admins=frozenset(a.strip().lower().replace(" ", "") for a in os.getenv("ADMINS", "").split(",") if a.strip()),
     )

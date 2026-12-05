@@ -48,6 +48,11 @@ class QA:
     kind: QAKind
     recipe_id: str | None = None
     title: str | None = None   # the recipe's title, for recipe Q&A
+    shown: str | None = None   # for a learned wording: the original question, which is what people see
+
+    @property
+    def display(self) -> str:
+        return self.shown or self.question
 
     @property
     def generic(self) -> str | None:
@@ -267,25 +272,32 @@ def parse_knowledge(text: str, source: str) -> list[QA]:
 
 
 class Knowledge:
-    """The general Q&A files in knowledge/, re-read whenever a file changes."""
+    """General kitchen Q&A: the files in knowledge/ (re-read whenever a file changes) plus approved
+    general questions (`learned`), with the wordings people taught it (`wordings`)."""
 
-    def __init__(self, folder: Path, index: VectorIndex):
+    def __init__(self, folder: Path, index: VectorIndex, learned=None, wordings=None):
         self.folder = folder
         self.index = index
+        self.learned = learned
+        self.wordings = wordings
         self._lock = threading.Lock()
         self._stamp: tuple = ()
-        self._qas: list[QA] = []
+        self._files: list[QA] = []
 
-    def qas(self) -> list[QA]:
+    def file_qas(self) -> list[QA]:
         files = sorted(self.folder.glob("*.md")) if self.folder.is_dir() else []
         stamp = tuple((f.name, f.stat().st_mtime_ns) for f in files)
         with self._lock:
             if stamp != self._stamp:
                 qas = []
                 for file in files:
-                    qas += parse_knowledge(file.read_text(encoding="utf-8"), file.stem)
-                self._qas, self._stamp = qas, stamp
-            return self._qas
+                    qas += parse_knowledge(file.read_text(encoding="utf-8"), f"kb:{file.stem}")
+                self._files, self._stamp = qas, stamp
+            return self._files
+
+    def qas(self) -> list[QA]:
+        qas = [*self.file_qas(), *(self.learned.general_qas() if self.learned else [])]
+        return self.wordings.expand(qas) if self.wordings else qas
 
 
 # ---------- tips (AI, once per recipe) ----------
@@ -422,14 +434,19 @@ class TipStore:
 # ---------- one library's Q&A ----------
 
 class FaqBank:
-    """All Q&A for one library: facts (code) and tips (stored), with their search index."""
+    """All Q&A for one library: facts (code), tips (AI, stored), approved questions (`learned`) and
+    the wordings people taught it (`wordings`), with their search index."""
 
-    def __init__(self, data_dir: Path, embed: EmbedFn):
+    def __init__(self, data_dir: Path, embed: EmbedFn, learned, wordings):
         self.tips = TipStore(data_dir / "faq")
         self.index = VectorIndex(data_dir / "qa_index.json", embed)
+        self.learned = learned
+        self.wordings = wordings
 
     def qas(self, recipes: list[Recipe]) -> list[QA]:
-        return [qa for recipe in recipes for qa in (*fact_qas(recipe), *self.tips.qas(recipe))]
+        qas = [qa for recipe in recipes for qa in (*fact_qas(recipe), *self.tips.qas(recipe))]
+        qas += self.learned.recipe_qas({r.id: r for r in recipes})
+        return self.wordings.expand(qas)
 
     def scores(self, query: str, qas: list[QA]) -> dict[str, float]:
         """Similarity of the query to each Q&A's question (key: its id) and to its "it" form

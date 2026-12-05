@@ -57,6 +57,7 @@ def make_client(tmp_path, monkeypatch, verifier=fake_verifier):
     converter = FakeConverter()
     monkeypatch.setattr("app.main.make_authenticator", lambda settings: Authenticator(verifier))
     monkeypatch.setattr("app.main.make_tip_writer", lambda settings: None)   # no AI calls in tests
+    monkeypatch.setattr("app.main.make_answerer", lambda settings: None)
     monkeypatch.setattr("app.main.make_libraries", lambda settings: Libraries(
         tmp_path / "recipes", tmp_path / "data", fake_embed, converter=converter, ai_ready=lambda: True))
     client = TestClient(app)
@@ -102,7 +103,7 @@ def test_health_needs_no_sign_in(client):
 
 def test_pages_are_served(client):
     # Page paths handled by React Router (/login, /recipes) get the same app, so links and refreshes work.
-    for path in ("/", "/login", "/recipes", "/browse"):
+    for path in ("/", "/login", "/recipes", "/browse", "/review"):
         response = client.get(path)
         if (FRONTEND_DIST / "index.html").exists():
             assert response.status_code == 200 and '<div id="root">' in response.text
@@ -135,7 +136,8 @@ def test_api_needs_sign_in(client):
 
 
 def test_me(client):
-    assert client.get("/api/me", headers=ALICE).json() == {"name": "Alice", "email": "alice@example.com", "phone": None}
+    assert client.get("/api/me", headers=ALICE).json() == {"name": "Alice", "email": "alice@example.com", "phone": None,
+                                                         "is_admin": False}
     assert client.get("/api/me", headers=BOB).json()["phone"] == "+919800000000"
 
 

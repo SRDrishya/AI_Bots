@@ -17,6 +17,7 @@ from typing import Literal
 
 from app.services.auth import UID_PATTERN
 from app.services.faq import FaqBank
+from app.services.learning import Learned, Wordings
 from app.services.library import RecipeLibrary
 from app.services.recipe_index import EmbedFn, RecipeIndex
 
@@ -51,7 +52,9 @@ class Libraries:
         if key not in self._spaces:
             library = RecipeLibrary(self.recipes_root / key, self.data_root / key, **self.library_options)
             index = RecipeIndex(self.data_root / key / "index.json", self.embed)
-            self._spaces[key] = Space(key, library, index, FaqBank(self.data_root / key, self.embed))
+            data = self.data_root / key
+            faq = FaqBank(data, self.embed, Learned(data / "learned.json"), Wordings(data / "wordings.json"))
+            self._spaces[key] = Space(key, library, index, faq)
         return self._spaces[key]
 
     @staticmethod

@@ -72,6 +72,19 @@ export const api = {
   recipeChat: (library, id) =>
     request(`/api/chats/for-recipe/${encodeURIComponent(library)}/${encodeURIComponent(id)}`),
   deleteChat: (id) => request(`/api/chats/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  /** 👍 (helpful=true) or 👎 on the answer at `index` in a chat. Returns the chat. */
+  feedback: (chatId, index, helpful) => request(
+    `/api/chats/${encodeURIComponent(chatId)}/messages/${index}/feedback`,
+    { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ helpful }) },
+  ),
+  // Admins: new questions waiting for review, and approved ones.
+  reviewList: () => request('/api/admin/review'),
+  approveQuestion: (id, question, answer) => request(`/api/admin/review/${encodeURIComponent(id)}/approve`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ question, answer }),
+  }),
+  rejectQuestion: (id) => request(`/api/admin/review/${encodeURIComponent(id)}/reject`, { method: 'POST' }),
+  learnedList: () => request('/api/admin/learned'),
+  removeLearned: (id) => request(`/api/admin/learned/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   uploadRules: () => request('/api/uploads/rules'),
   /** visibility: 'private' (only me) or 'shared' (everyone). */
   upload: (files, visibility) => {

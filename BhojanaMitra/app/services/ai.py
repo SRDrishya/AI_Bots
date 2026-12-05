@@ -19,7 +19,7 @@ NO_KEY_HINT = "Add GEMINI_API_KEY or ANTHROPIC_API_KEY to BhojanaMitra/.env"
 ASK_TEMPERATURE = 0.3      # answers: a little more natural than file reading, still close to the recipe
 ASK_MAX_TOKENS = 4_000
 ASK_EFFORT = "low"         # short answers from recipes we hand over; no deep reasoning needed
-ASK_TIMEOUT = 40.0         # seconds per model: someone is waiting for the answer
+ASK_TIMEOUT = 20.0         # seconds per model: someone is waiting for the answer
 
 
 def providers() -> list[str]:

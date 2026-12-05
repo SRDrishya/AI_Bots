@@ -36,10 +36,14 @@ class ChatMessage(BaseModel):
     role: Literal["user", "assistant"]
     text: str | None = None                # the question, or the answer
     # assistant only:
-    kind: str | None = None                # recipe | scaled | tip | general | need_recipe | unanswered
+    kind: str | None = None                # recipe | scaled | tip | general | suggest | ai | off_topic |
+                                           # need_recipe | unanswered
     matched_question: str | None = None    # the stored question that was answered
     recipes: list[RecipeRef] = []          # the recipe the answer is about
     related: list[str] = []                # other questions to try
+    qa_ref: dict | None = None             # {"store", "id"}: the stored Q&A that answered (for 👍 / 👎)
+    review_id: str | None = None           # an AI answer still waiting for review
+    feedback: Literal["up", "down"] | None = None
     at: str
 
 

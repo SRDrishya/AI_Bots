@@ -32,9 +32,30 @@ function RecipeChips({ recipes, onOpenRecipe, label }) {
   )
 }
 
+const RATEABLE = new Set(['recipe', 'tip', 'general', 'ai'])
+
+/** "Did this help? 👍 👎" under an answer. Answers once; the choice is kept with the chat. */
+function Feedback({ message, onRate }) {
+  const [busy, setBusy] = useState(false)
+  if (!RATEABLE.has(message.kind)) return null
+  if (message.feedback) return <div className="feedback done">{ASK_MESSAGES.thanks}</div>
+  const rate = async (helpful) => {
+    setBusy(true)
+    try { await onRate(helpful) } catch { /* not important enough to show an error */ } finally { setBusy(false) }
+  }
+  return (
+    <div className="feedback">
+      <span>{ASK_MESSAGES.helpful}</span>
+      <button type="button" disabled={busy} aria-label={ASK_MESSAGES.yes} title={ASK_MESSAGES.yes} onClick={() => rate(true)}>👍</button>
+      <button type="button" disabled={busy} aria-label={ASK_MESSAGES.no} title={ASK_MESSAGES.no} onClick={() => rate(false)}>👎</button>
+    </div>
+  )
+}
+
 /** One answer, labelled with where it comes from. */
 function Answer({ message, question, chatRecipe, onOpenRecipe, onAsk, busy }) {
   const { kind } = message
+  if (kind === 'off_topic') return <p className="answer-text muted">{ASK_MESSAGES.offTopic}</p>
   if (kind === 'suggest') {
     return (
       <>
@@ -131,14 +152,17 @@ export default function AskChat({ chat, onChat, recipe = null, diet = 'any', sug
             {message.role === 'user'
               ? <p>{message.text}</p>
               : (
-                <Answer
-                  message={message}
-                  question={messages[index - 1]?.text}
-                  chatRecipe={chat?.recipe}
-                  onOpenRecipe={onOpenRecipe}
-                  onAsk={send}
-                  busy={Boolean(pending)}
-                />
+                <>
+                  <Answer
+                    message={message}
+                    question={messages[index - 1]?.text}
+                    chatRecipe={chat?.recipe}
+                    onOpenRecipe={onOpenRecipe}
+                    onAsk={send}
+                    busy={Boolean(pending)}
+                  />
+                  <Feedback message={message} onRate={async (helpful) => onChat(await api.feedback(chat.id, index, helpful))} />
+                </>
               )}
           </div>
         ))}

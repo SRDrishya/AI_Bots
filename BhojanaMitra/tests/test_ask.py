@@ -9,6 +9,7 @@ import pytest
 from app.models import Ingredient, Recipe, Step
 from app.services.ask import suggestion_terms
 from app.services.errors import AIError
+from app.services.learning import NewAnswer
 from app.services.faq import (TipDraft, TipStore, fact_qas, fill_tips, parse_knowledge, parse_people, scale_quantity,
                               scale_recipe)
 from tests.test_app import ALICE, BOB, add, make_client
@@ -130,14 +131,35 @@ def test_failed_tips_wait_before_trying_again(tmp_path):
 
 # ---------- the API ----------
 
+class FakeAnswerer:
+    """Stands in for the AI: 'cricket' is off topic, 'FAIL' fails. Counts its calls."""
+
+    def __init__(self):
+        self.calls = []
+
+    async def __call__(self, question, recipe):
+        self.calls.append((question, recipe.title if recipe else None))
+        if "FAIL" in question:
+            raise AIError("Gemini quota / rate limit reached")   # internal detail, must not reach the page
+        if "cricket" in question.lower():
+            return NewAnswer(on_topic=False, answer="", faq_question="")
+        about = f" for {recipe.title}" if recipe else ""
+        return NewAnswer(on_topic=True, answer=f"Answer{about}.", faq_question=f"Tidy: {question}")
+
+
 @pytest.fixture
 def client(tmp_path, monkeypatch):
     knowledge = tmp_path / "knowledge"
     knowledge.mkdir()
     (knowledge / "fixes.md").write_text(KNOWLEDGE, encoding="utf-8")
     monkeypatch.setenv("KNOWLEDGE_DIR", str(knowledge))
-    with make_client(tmp_path, monkeypatch) as test_client:
+    monkeypatch.setenv("ADMINS", "Alice@Example.com, +91 99999 00000")
+    test_client = make_client(tmp_path, monkeypatch)
+    answerer = FakeAnswerer()
+    monkeypatch.setattr("app.main.make_answerer", lambda settings: answerer)
+    with test_client:
         test_client.data_dir = tmp_path / "data"
+        test_client.answerer = answerer
         yield test_client
 
 
@@ -203,13 +225,130 @@ def test_general_questions(client):
     assert follow_up["kind"] == "scaled" and follow_up["text"].startswith("Tomato Rice for 4")
 
 
-def test_unanswered_questions_are_noted(client):
-    add(client, "rice.txt", "Tomato Rice")
-    answer = last_answer(ask(client, "Who won the cricket match?"))
-    assert answer["kind"] == "unanswered" and answer["text"] is None
-    noted = [json.loads(line) for line in (client.data_dir / "unanswered.jsonl").read_text("utf-8").splitlines()]
-    assert noted[0]["question"] == "Who won the cricket match?" and noted[0]["recipe"] is None
-    assert "alice" not in json.dumps(noted)   # nobody's id is kept
+def review(client, headers=ALICE):
+    return client.get("/api/admin/review", headers=headers)
+
+
+def test_new_questions_are_answered_and_wait_for_review(client):
+    add(client, "rice.txt", "Tomato Rice", visibility="shared")
+    question = "Can I use brown rice in Tomato Rice?"
+    answer = last_answer(ask(client, question))
+    assert answer["kind"] == "ai" and answer["text"] == "Answer for Tomato Rice."
+    assert [r["title"] for r in answer["recipes"]] == ["Tomato Rice"]
+    [item] = review(client).json()
+    assert item == {**item, "question": f"Tidy: {question}", "asked_as": question, "answer": "Answer for Tomato Rice.",
+                    "recipe_id": "tomato-rice", "recipe_title": "Tomato Rice", "asked": 1, "status": "pending"}
+
+    # Asked again (by anyone) before review: the same answer, no second AI call.
+    again = last_answer(ask(client, question, headers=BOB))
+    assert again["kind"] == "ai" and again["review_id"] == item["id"] and len(client.answerer.calls) == 1
+    assert review(client).json()[0]["asked"] == 2
+
+    # Approved (after an edit): from now on it's a stored answer for everyone.
+    approved = client.post(f"/api/admin/review/{item['id']}/approve", headers=ALICE,
+                           json={"question": question, "answer": "Yes, cook it a little longer."}).json()
+    assert approved["recipe_id"] == "tomato-rice" and review(client).json() == []
+    stored = last_answer(ask(client, question, headers=BOB))
+    assert stored["kind"] == "tip" and stored["text"] == "Yes, cook it a little longer."
+    assert [i["question"] for i in client.get("/api/admin/learned", headers=ALICE).json()] == [question]
+
+    # Removed again: back to unknown.
+    assert client.delete(f"/api/admin/learned/{approved['id']}", headers=ALICE).json() == {"deleted": True}
+    assert last_answer(ask(client, question, headers=BOB))["kind"] == "ai"
+
+
+def test_general_new_question_and_rejection(client):
+    answer = last_answer(ask(client, "How do I keep bananas from going brown?"))
+    assert answer["kind"] == "ai" and answer["text"] == "Answer." and answer["recipes"] == []
+    [item] = review(client).json()
+    assert item["recipe_id"] is None
+    assert client.post(f"/api/admin/review/{item['id']}/reject", headers=ALICE).json() == {"rejected": True}
+    assert review(client).json() == []
+    # Asked again later: answered, but not listed again.
+    assert last_answer(ask(client, "How do I keep bananas from going brown?"))["kind"] == "ai"
+    assert review(client).json() == []
+
+
+def test_private_recipe_questions_stay_private(client):
+    view = add(client, "mine.txt", "Grandma Rasam")
+    rasam = {"library": "mine", "id": recipe_id(view, "Grandma Rasam")}
+    answer = last_answer(ask(client, "Can I add garlic to it?", recipe=rasam))
+    assert answer["kind"] == "ai" and answer["text"] == "Answer for Grandma Rasam."
+    assert review(client).json() == []   # never on the shared list
+    # Kept in Alice's own Q&A: next time it's a stored answer.
+    again = last_answer(ask(client, "Tidy: Can I add garlic to it?", recipe=rasam))
+    assert again["kind"] == "tip" and again["text"] == "Answer for Grandma Rasam."
+    assert len(client.answerer.calls) == 1
+
+
+def test_off_topic_and_ai_failures(client):
+    off = last_answer(ask(client, "Who won the cricket match?"))
+    assert off["kind"] == "off_topic" and off["text"] is None
+    assert review(client).json() == []   # not kept
+
+    failed = ask(client, "FAIL: how do I temper spices?")
+    assert last_answer(failed)["kind"] == "unanswered"
+    assert "Gemini" not in json.dumps(failed) and "quota" not in json.dumps(failed)
+    [item] = review(client).json()          # on the list for the admin to answer
+    assert item["answer"] is None and item["asked_as"] == "FAIL: how do I temper spices?"
+
+
+def feedback(client, chat, helpful, headers=ALICE, index=1):
+    return client.post(f"/api/chats/{chat['id']}/messages/{index}/feedback", json={"helpful": helpful},
+                       headers=headers)
+
+
+def test_thumbs_up_teaches_a_wording_and_down_blocks_it(client):
+    from app.services.learning import Wordings
+    wordings = Wordings(client.data_dir / "shared" / "wordings.json")
+
+    # Same words as the stored question: a 👍 is remembered but there's nothing new to learn.
+    exact = ask(client, "What can I use instead of tamarind?")
+    assert feedback(client, exact, True).json()["messages"][1]["feedback"] == "up"
+    assert wordings.read()["add"] == {}
+
+    # Asked in other words and matched: 👍 adds those words to the shared Q&A (for matching only).
+    reworded = ask(client, "What can I use instead of tamarind please?")
+    answer = last_answer(reworded)
+    assert answer["kind"] == "general" and answer["qa_ref"] == {"store": "shared", "id": "kb:fixes#1.0"}
+    feedback(client, reworded, True)
+    assert wordings.read()["add"] == {"kb:fixes#1.0": ["What can I use instead of tamarind please?"]}
+    feedback(client, reworded, False)   # only the first feedback counts
+    assert wordings.read()["not"] == {}
+
+    # A learned wording is shown to others as the original question.
+    learned = last_answer(ask(client, "What can I use instead of tamarind please?", headers=BOB))
+    assert learned["matched_question"] == "What can I use instead of tamarind?"
+    assert learned["qa_ref"] == {"store": "shared", "id": "kb:fixes#1.0"}
+
+    # 👎: that wording no longer matches that answer (and isn't kept as a wording).
+    feedback(client, ask(client, "What can I use instead of tamarind please?", headers=BOB), False, headers=BOB)
+    assert wordings.blocked("kb:fixes#1.0", "what can i use instead of tamarind please")
+    assert wordings.read()["add"]["kb:fixes#1.0"] == []
+    assert last_answer(ask(client, "What can I use instead of tamarind please?"))["kind"] == "ai"
+
+    # Feedback on someone else's chat, or on a question, is refused.
+    assert feedback(client, reworded, True, headers=BOB).status_code == 404
+    assert feedback(client, reworded, True, index=0).status_code == 404
+
+
+def test_feedback_on_new_answers_is_counted_for_review(client):
+    chat = ask(client, "How do I keep bananas from going brown?")
+    feedback(client, chat, False)
+    assert review(client).json()[0]["not_helpful"] == 1
+
+
+def test_only_admins_can_review(client):
+    assert client.get("/api/me", headers=ALICE).json()["is_admin"] is True
+    assert client.get("/api/me", headers=BOB).json()["is_admin"] is False
+    for method, path in (("get", "/api/admin/review"), ("get", "/api/admin/learned"),
+                         ("post", "/api/admin/review/x/reject"), ("delete", "/api/admin/learned/x")):
+        response = getattr(client, method)(path, headers=BOB)
+        assert response.status_code == 403 and response.json()["detail"] == {"reason": "not_admin"}
+    assert client.post("/api/admin/review/x/approve", json={"question": "q", "answer": "a"},
+                       headers=BOB).status_code == 403
+    assert client.post("/api/admin/review/nothing/approve", json={"question": "q", "answer": "a"},
+                       headers=ALICE).status_code == 404
 
 
 def test_suggested_questions(client):
