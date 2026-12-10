@@ -17,6 +17,7 @@ from typing import Literal
 
 from app.services.auth import UID_PATTERN
 from app.services.faq import FaqBank
+from app.services.images import ImageStore
 from app.services.learning import Learned, Wordings
 from app.services.library import RecipeLibrary
 from app.services.recipe_index import EmbedFn, RecipeIndex
@@ -33,6 +34,7 @@ class Space:
     library: RecipeLibrary
     index: RecipeIndex
     faq: FaqBank              # ready-made questions and answers for its recipes (Ask)
+    images: ImageStore        # a picture per recipe (media/<key>/)
 
     @property
     def is_shared(self) -> bool:
@@ -40,9 +42,11 @@ class Space:
 
 
 class Libraries:
-    def __init__(self, recipes_root: Path, data_root: Path, embed: EmbedFn, **library_options):
+    def __init__(self, recipes_root: Path, data_root: Path, embed: EmbedFn, media_root: Path | None = None,
+                 **library_options):
         self.recipes_root = recipes_root
         self.data_root = data_root
+        self.media_root = media_root or data_root.parent / "media"
         self.embed = embed
         self.library_options = library_options   # converter / ai_ready overrides (tests)
         self._spaces: dict[str, Space] = {}
@@ -54,7 +58,7 @@ class Libraries:
             index = RecipeIndex(self.data_root / key / "index.json", self.embed)
             data = self.data_root / key
             faq = FaqBank(data, self.embed, Learned(data / "learned.json"), Wordings(data / "wordings.json"))
-            self._spaces[key] = Space(key, library, index, faq)
+            self._spaces[key] = Space(key, library, index, faq, ImageStore(self.media_root / key, key))
         return self._spaces[key]
 
     @staticmethod
@@ -87,11 +91,16 @@ class Libraries:
         return list(self._spaces.values())
 
     async def watch(self, interval_seconds: float) -> None:
-        """Scan every library's folder forever (a background task while the app runs)."""
+        """Scan every library's folder forever (a background task while the app runs). The first scan
+        after a start also retries files that failed before (e.g. after an update that can read them
+        without AI)."""
+        first = True
         while True:
             for space in self.all_spaces():
                 try:
-                    await space.library.scan()
+                    await space.library.scan(retry_failed=first)
+                    space.images.prune({r.id for r in space.library.list_recipes()})   # pictures of removed recipes
                 except Exception:   # one bad library must not stop the others
                     log.exception("Scan of %s failed", space.key)
+            first = False
             await asyncio.sleep(interval_seconds)

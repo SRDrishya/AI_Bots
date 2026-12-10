@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from 'react'
 import { api } from '../api.js'
-import { REVIEW_MESSAGES, reviewError } from '../messages.js'
+import { IMAGE_MESSAGES, REVIEW_MESSAGES, reviewError } from '../messages.js'
 import { useOpenRecipe } from '../recipeOpener.js'
+import PhotoPicker from '../components/PhotoPicker.jsx'
 
 /** One new question: edit the wording and answer, then approve or reject. */
 function PendingItem({ item, onDone }) {
@@ -62,12 +63,16 @@ export default function ReviewPage() {
   const [pending, setPending] = useState([])
   const [approved, setApproved] = useState([])
   const [aiRecipes, setAiRecipes] = useState([])
+  const [needPhotos, setNeedPhotos] = useState([])
+  const [pickingFor, setPickingFor] = useState(null)
   const openRecipe = useOpenRecipe()
   const [state, setState] = useState('loading')   // loading | ready | not_admin | failed
 
   const load = useCallback(async () => {
     try {
-      const [waiting, done, written] = await Promise.all([api.reviewList(), api.learnedList(), api.aiRecipes()])
+      const [waiting, done, written, photos] = await Promise.all([
+        api.reviewList(), api.learnedList(), api.aiRecipes(), api.photosNeeded()])
+      setNeedPhotos(photos)
       setPending(waiting)
       setApproved(done)
       setAiRecipes(written)
@@ -106,7 +111,7 @@ export default function ReviewPage() {
       {state === 'ready' && (
         <section className="review">
           <div className="filter-tabs" role="tablist">
-            {[['pending', pending.length], ['approved', approved.length], ['aiRecipes', aiRecipes.length]].map(([name, count]) => (
+            {[['pending', pending.length], ['approved', approved.length], ['aiRecipes', aiRecipes.length], ['photos', needPhotos.length]].map(([name, count]) => (
               <button key={name} type="button" role="tab" aria-selected={tab === name}
                 className={tab === name ? 'active' : ''} onClick={() => setTab(name)}>
                 {REVIEW_MESSAGES[name]} <span className="count">{count}</span>
@@ -134,6 +139,28 @@ export default function ReviewPage() {
               </article>
             ))
             : <div className="empty">{REVIEW_MESSAGES.nothingApproved}</div>)}
+          {tab === 'photos' && (
+            <>
+              <p className="hint">{REVIEW_MESSAGES.photosIntro}</p>
+              {needPhotos.length ? needPhotos.map((recipe) => (
+                <article className="review-item" key={recipe.id}>
+                  <h3>
+                    <button type="button" className="link-btn" onClick={() => showRecipe(recipe.id)}>{recipe.title}</button>
+                  </h3>
+                  {pickingFor === recipe.id ? (
+                    <PhotoPicker recipe={recipe} onClose={() => setPickingFor(null)}
+                      onPicked={() => { setPickingFor(null); load() }} />
+                  ) : (
+                    <div className="review-actions">
+                      <button type="button" className="btn btn-primary" onClick={() => setPickingFor(recipe.id)}>
+                        {IMAGE_MESSAGES.find}
+                      </button>
+                    </div>
+                  )}
+                </article>
+              )) : <div className="empty">{REVIEW_MESSAGES.nothingPhotos}</div>}
+            </>
+          )}
           {tab === 'aiRecipes' && (
             <>
               <p className="hint">{REVIEW_MESSAGES.aiIntro}</p>

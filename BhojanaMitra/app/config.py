@@ -26,6 +26,7 @@ class Settings:
     recipes_dir: Path      # recipe files: shared/ for everyone, users/<uid>/ for each person's own
     data_dir: Path         # converted recipes, file lists and search indexes (same shared/ users/ layout)
     knowledge_dir: Path    # general kitchen Q&A (Markdown) that Ask answers from
+    media_dir: Path        # recipe pictures: shared/ and users/<uid>/
     tip_seconds: int       # how often recipes without AI-written tips are looked for
     scan_seconds: int
     gemini_api_key: str
@@ -58,6 +59,7 @@ def get_settings() -> Settings:
         recipes_dir=Path(os.getenv("RECIPES_DIR", "").strip() or BASE_DIR / "recipes"),
         data_dir=Path(os.getenv("DATA_DIR", "").strip() or BASE_DIR / "data"),
         knowledge_dir=Path(os.getenv("KNOWLEDGE_DIR", "").strip() or BASE_DIR / "knowledge"),
+        media_dir=Path(os.getenv("MEDIA_DIR", "").strip() or BASE_DIR / "media"),
         tip_seconds=max(10, _int_env("TIP_SECONDS", 60)),
         scan_seconds=max(3, _int_env("SCAN_SECONDS", DEFAULT_SCAN_SECONDS)),
         gemini_api_key=os.getenv("GEMINI_API_KEY", "").strip(),

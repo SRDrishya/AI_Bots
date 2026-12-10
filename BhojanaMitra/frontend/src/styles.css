@@ -790,3 +790,76 @@ button.side-dish { cursor: pointer; }
   display: inline-block; padding: 2px 10px; border-radius: 999px; font-size: 0.78rem; font-weight: 700;
   background: #efe7ff; color: #5a3d99;
 }
+
+/* Recipe pictures */
+.recipe-image { position: relative; overflow: hidden; display: grid; place-items: center; }
+.recipe-image img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.recipe-image.placeholder span { filter: drop-shadow(0 4px 8px rgba(59, 36, 22, 0.18)); }
+.recipe-image.card { margin: -18px -18px 14px; height: 160px; border-radius: var(--radius) var(--radius) 0 0; }
+.recipe-image.card.placeholder span { font-size: 3.4rem; }
+.recipe-image.thumb { width: 56px; height: 56px; border-radius: 12px; flex: none; }
+.recipe-image.thumb.placeholder span { font-size: 1.7rem; }
+.recipe-image.hero { height: 240px; }
+.recipe-image.hero.placeholder span { font-size: 5rem; }
+.recipe-hero { position: relative; }
+.recipe-hero .close-btn { background: rgba(59, 36, 22, 0.55); z-index: 2; }
+.photo-actions { position: absolute; left: 12px; bottom: 12px; display: flex; gap: 8px; }
+.photo-btn {
+  border: none; border-radius: 999px; padding: 6px 12px; font: inherit; font-size: 0.82rem; font-weight: 700;
+  background: rgba(255, 253, 248, 0.92); color: var(--cinnamon); cursor: pointer; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15);
+}
+.photo-btn:hover { background: #fff; }
+.photo-btn.busy { opacity: 0.7; cursor: progress; }
+.photo-error {
+  position: absolute; left: 12px; right: 12px; bottom: 52px; padding: 6px 10px; border-radius: 10px;
+  background: #fff4d6; font-size: 0.85rem; font-weight: 600;
+}
+/* List rows: picture on the left */
+.recipe-row { flex-direction: row; align-items: center; gap: 12px; }
+.row-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+@media (max-width: 600px) { .recipe-image.hero { height: 190px; } }
+/* With a picture on top, the whole pop-up / side panel scrolls (not just the ingredients and steps). */
+dialog { max-height: 92vh; overflow-y: auto; }
+dialog .detail-body, .recipe-panel .detail-body { max-height: none; overflow: visible; }
+.recipe-panel { max-height: calc(100vh - 32px); overflow-y: auto; }
+.recipe-panel .recipe-image.hero { height: 190px; }
+@media (max-width: 860px) { .recipe-panel { max-height: none; } }
+/* Pictures always fill their frame; cards keep content at the top (buttons centre it otherwise). */
+.recipe-image { display: block; }
+.recipe-image img { position: absolute; inset: 0; }
+.recipe-image.placeholder { display: flex; align-items: center; justify-content: center; }
+.result-card { display: flex; flex-direction: column; justify-content: flex-start; align-items: stretch; }
+
+/* Photo picker (Openverse) */
+.photo-picker { padding: 14px 18px; background: #fffaf1; border-bottom: 2px solid var(--border); }
+.review-item .photo-picker { border: 2px solid var(--border); border-radius: 14px; }
+.photo-search { display: flex; flex-wrap: wrap; gap: 8px; }
+.photo-search input {
+  flex: 1 1 220px; font: inherit; padding: 9px 12px; border-radius: 10px; border: 2px solid var(--border); background: #fff;
+}
+.photo-search .btn { padding: 9px 16px; }
+.photo-picker .hint { margin: 8px 0; font-size: 0.85rem; }
+.photo-results { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; margin-top: 6px; }
+.photo-result {
+  display: flex; flex-direction: column; padding: 0; border: 2px solid var(--border); border-radius: 12px; overflow: hidden;
+  background: #fff; cursor: pointer; font: inherit; text-align: left;
+}
+.photo-result:hover { border-color: var(--chilli); }
+.photo-result:disabled { opacity: 0.6; cursor: progress; }
+.photo-result img { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; display: block; background: var(--border); }
+.photo-credit { font-size: 0.72rem; color: var(--clove-soft); padding: 4px 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.photo-credit-line {
+  position: absolute; right: 10px; bottom: 8px; max-width: 60%; padding: 2px 8px; border-radius: 999px;
+  font-size: 0.72rem; color: #fff; background: rgba(0, 0, 0, 0.45); text-decoration: none;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.photo-credit-line:hover { background: rgba(0, 0, 0, 0.6); }
+
+/* Recipe template in the upload box */
+.recipe-template { margin-top: 12px; font-size: 0.9rem; }
+.recipe-template summary { cursor: pointer; font-weight: 600; color: var(--cinnamon); }
+.recipe-template p { margin: 8px 0; color: var(--clove-soft); }
+.recipe-template pre {
+  margin: 0; padding: 12px 14px; border-radius: 12px; background: #fffaf1; border: 2px dashed var(--border);
+  white-space: pre-wrap; font-family: Consolas, "Courier New", monospace; font-size: 0.85rem; color: var(--clove);
+}

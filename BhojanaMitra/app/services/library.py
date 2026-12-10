@@ -11,8 +11,9 @@ On every scan:
   - a deleted file's recipes are removed,
   - an unchanged file is skipped (no AI cost).
 Without an AI key, files simply wait and are converted once a key is added.
-A file that failed is not retried on its own (to avoid paying for the same failure every few
-seconds); it is retried when it changes or when you press "Check folder now".
+A file that failed is retried when it changes, on "Try again", or by itself every RETRY_FAILED_AFTER
+(not on every scan, to avoid paying for the same failure every few seconds). That way files that
+failed because the AI's daily allowance ran out are converted once it's back.
 """
 from __future__ import annotations
 
@@ -30,7 +31,7 @@ from app.models import FileRecord, Recipe, RecipeDraft
 from app.services.ai import ai_available
 from app.services.converter import CONVERTER_VERSION, convert_file
 from app.services.errors import AIError
-from app.services.reader import UnsupportedFile, check_upload, is_supported
+from app.services.reader import TEXT_TYPES, UnsupportedFile, check_upload, is_supported
 
 log = logging.getLogger(__name__)
 
@@ -38,6 +39,7 @@ Converter = Callable[[Path], Awaitable[tuple[list[RecipeDraft], str]]]
 SETTLE_SECONDS = 2.0      # a file modified this recently may still be copying; pick it up next scan
 IGNORED_PREFIXES = (".", "~$", "~")   # hidden files, Office lock files, editor temp files
 UPLOAD_SUBFOLDER = "uploads"          # files uploaded from the web page go to recipes/uploads/
+RETRY_FAILED_AFTER = 2 * 3600         # seconds before a failed file is tried again by itself
 
 
 def now_iso() -> str:
@@ -185,7 +187,19 @@ class RecipeLibrary:
         old = self._records.get(name)
         up_to_date = (old and old.sha256 == sha256
                       and (old.converter_version == self.converter_version or old.status == "unsupported"))
-        return not up_to_date or (retry_failed and old.status == "failed")
+        if not up_to_date:
+            return True
+        if old.status != "failed":
+            return False
+        return retry_failed or self._failed_long_ago(old)
+
+    @staticmethod
+    def _failed_long_ago(record: FileRecord) -> bool:
+        try:
+            failed_at = datetime.fromisoformat(record.processed_at)
+        except ValueError:
+            return True
+        return (datetime.now(timezone.utc) - failed_at).total_seconds() > RETRY_FAILED_AFTER
 
     async def _convert_and_record(self, name: str, path: Path, sha256: str) -> FileRecord:
         old = self._records.get(name)
@@ -305,9 +319,9 @@ class RecipeLibrary:
                 old = self._records.get(name)
                 if not self._convert_needed(name, sha256, retry_failed):
                     continue
-                if not ai_ready and is_supported(path):
+                if not ai_ready and is_supported(path) and path.suffix.lower() not in TEXT_TYPES:
                     waiting.append(name)   # converted automatically once an AI key is added
-                    continue
+                    continue                # (text files are tried anyway: code may read them without AI)
                 record = await self._convert_and_record(name, path, sha256)
                 if record.status == "failed":
                     summary["failed"] += 1

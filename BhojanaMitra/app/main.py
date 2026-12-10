@@ -39,6 +39,7 @@ from app.services.libraries import Libraries, Space
 from app.services.reader import MAX_UPLOAD_BYTES, SIZE_LIMITS_MB, UnsupportedFile
 from app.services.recipe_index import VectorIndex, local_embedder
 from app.services.saved import SavedRecipes
+from app.services.images import BadPhoto, PhotoSearchError, Signer, fetch_photo, search_photos, search_photos_for, to_webp
 from app.services.side_dishes import DishWriter, SideDishes, ai_dish_writer, is_ai_written, match_dish
 from app.services.search import SearchOutcome, search
 
@@ -51,7 +52,9 @@ def make_authenticator(settings: Settings) -> Authenticator:
 
 
 def make_libraries(settings: Settings) -> Libraries:
-    return Libraries(settings.recipes_dir, settings.data_dir, local_embedder(settings.data_dir / "models"))
+    return Libraries(settings.recipes_dir, settings.data_dir, local_embedder(settings.data_dir / "models"),
+                     media_root=settings.media_dir)
+
 
 
 def make_answerer(settings: Settings) -> Answerer | None:
@@ -112,6 +115,7 @@ async def lifespan(app: FastAPI):
                                     VectorIndex(libraries.data_root / "knowledge" / "qa_index.json", libraries.embed),
                                     learned=shared_faq.learned, wordings=shared_faq.wordings)
     app.state.review = ReviewQueue(libraries.data_root / "shared" / "review.json")
+    app.state.signer = Signer(libraries.data_root / ".image_secret")
     app.state.side_dishes = SideDishes(libraries.shared.library, libraries.data_root / "shared" / "side_dishes.json",
                                        make_dish_writer(settings))
     app.state.answerer = make_answerer(settings)
@@ -199,12 +203,34 @@ def _saved_ids(request: Request, user: User) -> set[str]:
     return request.app.state.saved.ids(user.uid)
 
 
-def _public(recipe: Recipe, space: Space, user: User, saved_ids: set[str]) -> dict:
+def _public(request: Request, recipe: Recipe, space: Space, user: User, saved_ids: set[str]) -> dict:
     data = PublicRecipe.model_validate(recipe, from_attributes=True).model_dump()
     added_by_me = (not space.is_shared) or space.library.uploaded_by(recipe.source_file) == user.uid
     saved = space.is_shared and recipe.id in saved_ids
+    ai_written = space.is_shared and is_ai_written(recipe)
     return data | {"library": _library_name(space), "added_by_me": added_by_me, "saved": saved,
-                   "ai_written": space.is_shared and is_ai_written(recipe)}
+                   "ai_written": ai_written, "image": _image(request, space, recipe),
+                   "can_change_image": _can_change_image(request, space, recipe, user)}
+
+
+def _image(request: Request, space: Space, recipe: Recipe) -> dict | None:
+    """{url, source: openverse | photo, credit: {text, url} | null} for the recipe's picture, or None
+    (the page draws a placeholder)."""
+    entry = space.images.entry(recipe.id)
+    if entry is None:
+        return None
+    path = f"{space.key}/{entry['file']}"
+    return {"url": f"/media/{path}?sig={request.app.state.signer.sign(path)}", "source": entry["source"],
+            "credit": entry.get("credit")}
+
+
+def _can_change_image(request: Request, space: Space, recipe: Recipe, user: User) -> bool:
+    """Your own recipes; shared ones you uploaded; any shared recipe for admins."""
+    if not space.is_shared:
+        return True
+    if _is_admin(request, user):
+        return True
+    return not is_ai_written(recipe) and space.library.uploaded_by(recipe.source_file) == user.uid
 
 
 RECIPE_SCOPES = ("mine", "all")
@@ -218,7 +244,7 @@ def list_recipes(request: Request, scope: str = "mine", user: User = Depends(cur
     if scope not in RECIPE_SCOPES:
         raise HTTPException(400, {"reason": "bad_scope"})
     saved_ids = _saved_ids(request, user)
-    recipes = [_public(r, space, user, saved_ids) for space in _libraries(request).visible_to(user.uid)
+    recipes = [_public(request, r, space, user, saved_ids) for space in _libraries(request).visible_to(user.uid)
                for r in space.library.list_recipes()]
     if scope == "mine":
         recipes = [r for r in recipes if r["added_by_me"] or r["saved"]]
@@ -231,7 +257,7 @@ def get_recipe(library: str, recipe_id: str, request: Request, user: User = Depe
         if _library_name(space) == library:
             recipe = space.library.get_recipe(recipe_id)
             if recipe:
-                return _public(recipe, space, user, _saved_ids(request, user))
+                return _public(request, recipe, space, user, _saved_ids(request, user))
     raise HTTPException(404, {"reason": "not_found"})
 
 
@@ -241,7 +267,7 @@ def _set_saved(request: Request, recipe_id: str, user: User, saved: bool) -> dic
     if recipe is None:   # only shared recipes can be saved; your own are in My recipes already
         raise HTTPException(404, {"reason": "not_found"})
     request.app.state.saved.set(user.uid, recipe_id, saved)
-    return _public(recipe, shared, user, _saved_ids(request, user))
+    return _public(request, recipe, shared, user, _saved_ids(request, user))
 
 
 @app.put("/api/saved/{recipe_id}")
@@ -299,7 +325,7 @@ def search_recipes(request: Request, terms: list[str] = Query(default=[]), diet:
     results = []
     for r in outcome.results:
         space, recipe = keyed[r.recipe.id]
-        results.append({"recipe": _public(recipe, space, user, saved_ids),"matched": r.matched_terms, "have": r.have,
+        results.append({"recipe": _public(request, recipe, space, user, saved_ids),"matched": r.matched_terms, "have": r.have,
                         "missing": r.missing, "checked": r.checked, "can_make": r.can_make})
     return {"mode": outcome.mode, "results": results}
 
@@ -356,13 +382,13 @@ async def write_side_dish(library: str, recipe_id: str, body: SideDish, request:
         raise HTTPException(404, {"reason": "not_found"})
     if pairs[body.name]:
         found_space, found = pairs[body.name]
-        return _public(found, found_space, user, _saved_ids(request, user))
+        return _public(request, found, found_space, user, _saved_ids(request, user))
     written = await request.app.state.side_dishes.ensure(body.name, recipe)
     if written is None:
         raise HTTPException(503, {"reason": "cannot_write_now"})
     shared = _libraries(request).shared
     _keep(request.app, asyncio.create_task(asyncio.to_thread(shared.index.sync, shared.library.list_recipes())))
-    return _public(written, shared, user, _saved_ids(request, user))
+    return _public(request, written, shared, user, _saved_ids(request, user))
 
 
 # ---------- cook along and kitchen timers ----------
@@ -880,6 +906,115 @@ async def retry_upload(upload_id: str, request: Request,   # async: it starts a 
     upload.space.library.pending.add(upload.name)   # shows as "reading" straight away
     _start_conversion(request, upload, retry=True)
     return _upload_view(upload_id, upload)
+
+
+# ---------- recipe pictures ----------
+
+def _image_store(request: Request, key: str):
+    libraries = _libraries(request)
+    if key == "shared":
+        return libraries.shared.images
+    uid = key.removeprefix("users/")
+    if key.startswith("users/") and "/" not in uid:
+        try:
+            space = libraries.private(uid)
+        except ValueError:
+            return None
+        return space.images if space else None
+    return None
+
+
+@app.get("/media/{path:path}", include_in_schema=False)
+def recipe_picture(path: str, request: Request, sig: str = "") -> FileResponse:
+    """A recipe picture, from the signed address the API gave (no sign-in header needed)."""
+    key, _, name = path.rpartition("/")
+    store = _image_store(request, key) if request.app.state.signer.valid(path, sig) else None
+    file = store.path_of(name) if store else None
+    if file is None:
+        raise HTTPException(404)
+    # The name changes whenever the picture does, so browsers can keep it for a long time.
+    return FileResponse(file, media_type="image/webp", headers={"Cache-Control": "private, max-age=31536000, immutable"})
+
+
+def _recipe_for_picture(request: Request, library: str, recipe_id: str, user: User) -> tuple[Space, Recipe]:
+    space = _space_named(_libraries(request).visible_to(user.uid), library)
+    recipe = space.library.get_recipe(recipe_id) if space else None
+    if recipe is None:
+        raise HTTPException(404, {"reason": "not_found"})
+    if not _can_change_image(request, space, recipe, user):
+        raise HTTPException(403, {"reason": "not_allowed"})
+    return space, recipe
+
+
+@app.post("/api/recipes/{library}/{recipe_id}/image")
+async def upload_picture(library: str, recipe_id: str, request: Request, file: UploadFile = File(...),
+                         user: User = Depends(current_user)) -> dict:
+    """Replace the recipe's picture with a real photo (JPEG, PNG or WebP). Returns the recipe.
+    Reason codes: not_found | not_allowed | not_an_image | too_big."""
+    space, recipe = _recipe_for_picture(request, library, recipe_id, user)
+    data = await file.read(8 * 1024 * 1024 + 1)
+    try:
+        webp = await asyncio.to_thread(to_webp, data)
+    except BadPhoto as exc:
+        raise HTTPException(400, {"reason": exc.reason}) from exc
+    space.images.save(recipe, webp, "photo")
+    return _public(request, recipe, space, user, _saved_ids(request, user))
+
+
+class PhotoPick(BaseModel):
+    photo_id: str
+
+
+@app.get("/api/recipes/{library}/{recipe_id}/photo-search")
+async def find_photos(library: str, recipe_id: str, request: Request, q: str = "",
+                      user: User = Depends(current_user)) -> dict:
+    """Openly licensed photos for this recipe (Openverse), searched by its name or `q`.
+    -> {query, results: [{id, title, thumbnail, credit, width, height}]}. Reason: photo_search_failed."""
+    _, recipe = _recipe_for_picture(request, library, recipe_id, user)
+    query = " ".join(q.split())[:100]
+    try:
+        if query:
+            results = await search_photos(query)
+        else:   # the recipe's name, then shorter forms of it until something is found
+            query, results = await search_photos_for(recipe.title, search_photos)
+    except PhotoSearchError as exc:
+        log.warning("Photo search failed: %s", exc)
+        raise HTTPException(503, {"reason": "photo_search_failed"}) from exc
+    return {"query": query, "results": results}
+
+
+@app.post("/api/recipes/{library}/{recipe_id}/image/pick")
+async def pick_photo(library: str, recipe_id: str, body: PhotoPick, request: Request,
+                     user: User = Depends(current_user)) -> dict:
+    """Use a photo from the search as the recipe's picture (downloaded once, kept with its credit).
+    Returns the recipe. Reason codes: photo_search_failed | not_an_image | too_big."""
+    space, recipe = _recipe_for_picture(request, library, recipe_id, user)
+    try:
+        data, credit = await fetch_photo(body.photo_id)
+        webp = await asyncio.to_thread(to_webp, data)
+    except PhotoSearchError as exc:
+        log.warning("Photo download failed: %s", exc)
+        raise HTTPException(503, {"reason": "photo_search_failed"}) from exc
+    except BadPhoto as exc:
+        raise HTTPException(400, {"reason": exc.reason}) from exc
+    space.images.save(recipe, webp, "openverse", credit)
+    return _public(request, recipe, space, user, _saved_ids(request, user))
+
+
+@app.get("/api/admin/photos-needed")
+def photos_needed(request: Request, admin: User = Depends(current_admin)) -> list[dict]:
+    """Shared recipes without a picture yet (private recipes are for their owners to do)."""
+    shared = _libraries(request).shared
+    return [{"id": r.id, "title": r.title, "library": "shared"} for r in shared.library.list_recipes()
+            if shared.images.entry(r.id) is None]
+
+
+@app.delete("/api/recipes/{library}/{recipe_id}/image")
+def remove_picture(library: str, recipe_id: str, request: Request, user: User = Depends(current_user)) -> dict:
+    """Take the picture off (back to a placeholder). Returns the recipe."""
+    space, recipe = _recipe_for_picture(request, library, recipe_id, user)
+    space.images.remove(recipe.id)
+    return _public(request, recipe, space, user, _saved_ids(request, user))
 
 
 # ---------- the React UI (frontend/, built into frontend/dist) ----------

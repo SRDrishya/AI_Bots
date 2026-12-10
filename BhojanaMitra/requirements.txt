@@ -14,3 +14,4 @@ fastembed>=0.9.0
 # Tests
 pytest>=8.3.0
 httpx>=0.27.0
+pillow>=11.0        # recipe pictures (resize, WebP)

@@ -107,6 +107,22 @@ export const api = {
   ),
   aiRecipes: () => request('/api/admin/ai-recipes'),
   removeAiRecipe: (id) => request(`/api/admin/ai-recipes/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  /** Replace a recipe's picture with a photo (or remove the photo). Returns the recipe. */
+  uploadPhoto: (library, id, file) => {
+    const form = new FormData()
+    form.append('file', file)
+    return request(`/api/recipes/${encodeURIComponent(library)}/${encodeURIComponent(id)}/image`, { method: 'POST', body: form })
+  },
+  /** Openly licensed photos for a recipe: {query, results: [{id, title, thumbnail, credit}]}. */
+  photoSearch: (library, id, q = '') => request(
+    `/api/recipes/${encodeURIComponent(library)}/${encodeURIComponent(id)}/photo-search${q ? `?q=${encodeURIComponent(q)}` : ''}`),
+  /** Use a found photo as the recipe's picture. Returns the recipe. */
+  pickPhoto: (library, id, photoId) => request(`/api/recipes/${encodeURIComponent(library)}/${encodeURIComponent(id)}/image/pick`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ photo_id: photoId }),
+  }),
+  photosNeeded: () => request('/api/admin/photos-needed'),
+  removePhoto: (library, id) =>
+    request(`/api/recipes/${encodeURIComponent(library)}/${encodeURIComponent(id)}/image`, { method: 'DELETE' }),
   uploadRules: () => request('/api/uploads/rules'),
   /** visibility: 'private' (only me) or 'shared' (everyone). */
   upload: (files, visibility) => {

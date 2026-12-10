@@ -5,6 +5,7 @@ import { BROWSE_MESSAGES, DIET_FILTER, LIBRARY_LABELS, LOAD_RECIPES_FAILED, SAVE
 import DietFilter, { matchesDiet, useDietPreference } from './DietFilter.jsx'
 import { AiWrittenBadge, DietBadge, LibraryLabel, recipeKey } from './RecipeCard.jsx'
 import RecipeView from './RecipeView.jsx'
+import RecipeImage from './RecipeImage.jsx'
 import TimeBadge from './TimeBadge.jsx'
 import UploadRecipes from './UploadRecipes.jsx'
 
@@ -184,12 +185,15 @@ export default function RecipeLibrary({ scope = 'mine', changes = 0 }) {
                       aria-current={key === selectedKey ? 'true' : undefined}
                       onClick={() => select(recipe)}
                     >
+                      <RecipeImage recipe={recipe} size="thumb" />
+                      <span className="row-text">
                       <span className="title-line">
                         <span className="row-title">{recipe.title}</span>
                         <DietBadge recipe={recipe} />
                       </span>
                       <span className="row-badges">
                         <TimeBadge recipe={recipe} /><LibraryLabel recipe={recipe} /><AiWrittenBadge recipe={recipe} />
+                      </span>
                       </span>
                     </button>
                     <BookmarkButton recipe={recipe} onToggle={toggleSaved} />

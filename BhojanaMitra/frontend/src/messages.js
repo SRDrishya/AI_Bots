@@ -79,6 +79,29 @@ export const loginError = (error) => LOGIN_MESSAGES.errors[error?.code] ?? LOGIN
 
 export const ACCOUNT_MESSAGES = { myRecipes: 'My recipes', signOut: 'Sign out' }
 
+export const TEMPLATE_MESSAGES = {
+  summary: '✍️ Typing a recipe? Use this layout',
+  why: 'Recipes typed like this are added straight away. Other files are read for you too; they just take a little longer.',
+  example: `Tomato Rice - quick lunchbox rice
+Serves 3. Takes about 40 minutes.
+
+Ingredients
+rice 1 cup, washed and soaked 20 minutes
+tomatoes 3, chopped
+onion 1, sliced
+green chilli 2, slit
+oil 2 tbsp
+salt to taste
+
+Method
+1. Heat oil, add mustard and cumin, let them splutter.
+2. Add onion and green chilli, fry 4 minutes till golden.
+3. Add tomatoes and salt, cook 6 minutes till mushy.
+4. Add the rice and 2 cups water, pressure cook 2 whistles.
+
+Notes: goes well with raita.`,
+}
+
 export const UPLOAD_CHOICE = {
   question: (count) => `Who should see ${count === 1 ? 'this recipe' : 'these recipes'}?`,
   private: 'Only me',
@@ -211,6 +234,9 @@ export const REVIEW_MESSAGES = {
   pending: 'Waiting',
   approved: 'Approved',
   aiRecipes: 'AI-written recipes',
+  photos: 'Photos to pick',
+  photosIntro: 'Shared recipes without a photo. Find one for each; it shows on cards and at the top of the recipe.',
+  nothingPhotos: 'Every shared recipe has a photo.',
   nothingAi: 'No AI-written recipes yet.',
   aiIntro: 'Written by AI for side dishes that weren’t in the collection. Removed ones aren’t written again.',
   written: (date) => `written ${date}`,
@@ -253,6 +279,30 @@ export const GOES_WITH_MESSAGES = {
   openFailed: 'Couldn’t open that recipe. Please try again.',
   aiWritten: '✨ AI-written recipe',
   aiWrittenHint: 'Written by AI as a side dish suggestion. Check amounts and times as you cook.',
+}
+
+export const IMAGE_MESSAGES = {
+  find: '🔍 Find a photo',
+  change: '🔍 Change photo',
+  upload: '📷 Upload my own',
+  remove: 'Remove photo',
+  uploading: 'Uploading…',
+  searchLabel: 'Search words, e.g. the dish name',
+  search: 'Search',
+  close: 'Close',
+  searching: 'Looking for photos…',
+  saving: 'Saving…',
+  noResults: 'No photos found. Try other words, such as another name for the dish.',
+  pickHint: 'Openly licensed photos from Openverse. Pick one that shows this dish; its credit is shown with it.',
+  searchFailed: 'Couldn’t search for photos right now. Please try again in a moment.',
+  pickFailed: 'Couldn’t use that photo. Please pick another.',
+  errors: {
+    not_an_image: 'That file isn’t a picture. Use a JPG, PNG or WebP photo.',
+    too_big: 'That photo is too big (8 MB at most).',
+    not_allowed: 'Only the person who added this recipe can change its photo.',
+    photo_search_failed: 'Couldn’t get that photo right now. Please try another.',
+  },
+  failed: 'Couldn’t save the photo. Please try again.',
 }
 
 export const TIMER_MESSAGES = {

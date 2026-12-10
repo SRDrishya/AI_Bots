@@ -111,6 +111,35 @@ are reason codes (`empty_question`, `question_too_long`, `bad_diet`, `not_found`
 `POST /api/admin/review/{id}/approve` `{question, answer}`, `POST /api/admin/review/{id}/reject`,
 `GET /api/admin/learned`, `DELETE /api/admin/learned/{id}` (others get `not_admin`).
 
+## Recipe pictures
+
+Every recipe shows a picture on its card, in list rows and at the top when opened
+(`app/services/images.py`). Pictures are real photos:
+
+- **🔍 Find a photo** searches [Openverse](https://openverse.org) (Creative Commons photos from
+  Flickr, Wikimedia and others; free, no key) by the recipe's name. If the full name finds nothing,
+  shorter forms are tried ("Lemon Rice (Chitranna)" -> "Lemon Rice" -> "Chitranna"; "Drumstick
+  Sambar" -> "Sambar food"); the search words can be changed. A person picks the right photo: admins
+  for shared recipes (Review page -> **Photos to pick** lists every shared recipe without one),
+  owners for their own private recipes. The photo is downloaded once (the server only downloads
+  addresses Openverse itself lists) and kept with its credit, e.g. "Photo: avlxyz, CC BY-SA 2.0",
+  which is shown on the picture and links to the original, as the licences require.
+- **📷 Upload my own**: a photo from your phone or computer (JPEG / PNG / WebP, up to 8 MB).
+  Allowed for your own recipes, shared recipes you uploaded, and any shared recipe for admins.
+- **No picture yet**: a drawn placeholder, a coloured panel with an icon for the kind of dish.
+- Some Openverse photos are "NC" (non-commercial) licensed; if the app is ever used commercially,
+  pick only CC0 / CC BY / CC BY-SA ones (the credit shows the licence).
+- Pictures are stored as WebP (at most 1024 px) in `media/shared/` and `media/users/<id>/` (not in
+  `recipes/`, where the watcher would read photos as recipes); pictures of removed recipes are
+  cleaned up by the folder watcher. The page loads them from signed addresses (`/media/...?sig=`)
+  because an `<img>` can't send the sign-in token; the secret is in `data/.image_secret`.
+  `media/users/` is not committed.
+
+`GET /api/recipes/{library}/{id}/photo-search[?q=]`, `POST .../image/pick` `{photo_id}`,
+`POST .../image` (file upload), `DELETE .../image`; admins: `GET /api/admin/photos-needed`. Reason
+codes: `not_allowed`, `not_an_image`, `too_big`, `photo_search_failed`. Every recipe in the API has
+`image: {url, source: openverse | photo, credit} | null` and `can_change_image`.
+
 ## Goes well with (side dishes)
 
 When a recipe's tips are written (once per recipe, Gemini), the AI also lists 2-4 dishes it goes well
@@ -216,6 +245,22 @@ or *Shared with everyone: Tomato Rice* (one file can hold several recipes), or a
 them, who shared a recipe (other than "Shared by you"), or raw AI errors. Those details stay on the
 server (who shared what is recorded in `data/shared/files.json`).
 
+### Read by code first, AI only when needed
+
+Text and Markdown files are first read by code (`app/services/parser.py`): free and instant. It
+understands the usual layouts: a title line ("Tomato Rice - quick lunchbox one" is split into title
+and description), optional headings (Ingredients / Method / Steps / Notes), ingredient lines in either
+order ("chicken 500 g, curry cut", "Tomatoes - 4 large", "1 cup grated coconut", "salt to taste",
+"For marinade: curd 1/2 cup, ..."), numbered or plain steps (times like "5-6 mins" become timers;
+whistles don't), "Serves 4" and "takes about 50 minutes", notes such as "goes well with raita".
+Veg / egg / non-veg comes from the ingredients, tags from the dish name.
+
+The code result is used only when it's confident: a title, at least 3 ingredients (most with
+amounts), at least 2 steps, one recipe per file and no line it can't place. Otherwise (several
+recipes in one file, a chat, a paragraph, other languages) and for every PDF and photo, the AI reads
+it as before. Text files are tried even without an AI key; failed files are retried once when the
+app starts. Tip: typing a recipe as title, ingredient lines, then steps always works without AI.
+
 ### Behind the scenes
 
 - Uploads are saved to `uploads/` inside the library's folder (`recipes/shared/uploads/` or
@@ -226,7 +271,7 @@ server (who shared what is recorded in `data/shared/files.json`).
   be added on the server directly (put them in `recipes/shared/` to share them). A new file is
   converted, a changed file is converted again (its old recipes are replaced), a deleted file's
   recipes are removed, and an unchanged file is skipped, so there's no AI cost.
-- A file that fails is not retried on its own; it's retried on **Try again** or when the file changes.
+- A file that fails is retried on **Try again**, when the file changes, or by itself every 2 hours (`RETRY_FAILED_AFTER`), so files that failed because the AI allowance ran out are converted once it is back.
 - When the AI instructions improve, `CONVERTER_VERSION` in `app/services/converter.py` goes up and
   every file is converted again automatically.
 
@@ -322,6 +367,7 @@ app/
     learning.py         new questions: AI answer, review list, approved Q&A, learned wordings
     cooking.py          cook along: scaled plan with ingredients per step; saved session and timers
     side_dishes.py      goes well with: side dishes matched to recipes, missing ones written by AI
+    images.py           recipe pictures: Openverse photos picked by a person, or uploaded; signed addresses
     chats.py            each person's saved questions and answers
     saved.py            shared recipes each person saved
     recipe_index.py     semantic index over the recipes (local embeddings)

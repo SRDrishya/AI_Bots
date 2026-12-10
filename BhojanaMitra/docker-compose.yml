@@ -1,0 +1,25 @@
+# Run BhojanaMitra in Docker:
+#   docker compose up -d --build     build and start
+#   docker compose logs -f           watch the logs
+#   docker compose down              stop (volumes, and so all recipes and chats, are kept)
+# Then open http://localhost:8020
+
+services:
+  bhojanamitra:
+    build: .
+    image: bhojanamitra:latest
+    container_name: bhojanamitra
+    restart: unless-stopped
+    ports:
+      - "8020:8020"
+    # API keys, FIREBASE_PROJECT_ID and ADMINS (see .env.example). Read at run time, not built into the image.
+    env_file: .env
+    volumes:
+      - bhojana-data:/app/data         # converted recipes, search indexes, chats, saved recipes, search model
+      - bhojana-recipes:/app/recipes   # recipe files (shared/ and each person's own)
+      - bhojana-media:/app/media       # recipe pictures
+
+volumes:
+  bhojana-data:
+  bhojana-recipes:
+  bhojana-media:

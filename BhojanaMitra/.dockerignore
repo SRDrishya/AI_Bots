@@ -1,0 +1,26 @@
+# Keep secrets, local state and build leftovers out of the image.
+
+# Secrets: passed at run time with env_file in docker-compose.yml, never built in
+.env
+
+# Local tooling
+.venv/
+**/__pycache__/
+**/*.py[cod]
+.pytest_cache/
+*.log
+.git/
+tests/
+pytest.ini
+
+# Frontend: rebuilt inside the image
+frontend/node_modules/
+frontend/dist/
+
+# Runtime state lives in Docker volumes, not the image
+data/
+
+# People's private recipes, uploads and pictures
+recipes/users/
+recipes/shared/uploads/
+media/users/

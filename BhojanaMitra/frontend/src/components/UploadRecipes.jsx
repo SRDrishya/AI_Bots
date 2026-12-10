@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { api } from '../api.js'
-import { UPLOAD_CHOICE, uploadMessage } from '../messages.js'
+import { TEMPLATE_MESSAGES, UPLOAD_CHOICE, uploadMessage } from '../messages.js'
 
 const POLL_MS = 2000
 const BUSY = new Set(['uploading', 'reading'])
@@ -148,6 +148,11 @@ export default function UploadRecipes({ onRecipesAdded }) {
           onChange={(event) => { chooseFiles(event.target.files); event.target.value = '' }}
         />
       </div>
+      <details className="recipe-template">
+        <summary>{TEMPLATE_MESSAGES.summary}</summary>
+        <p>{TEMPLATE_MESSAGES.why}</p>
+        <pre>{TEMPLATE_MESSAGES.example}</pre>
+      </details>
       {chosenFiles && (
         <div className="visibility-choice" role="group" aria-labelledby="visibility-question">
           <div id="visibility-question" className="choice-question">
