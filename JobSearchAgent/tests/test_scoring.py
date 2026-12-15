@@ -183,3 +183,40 @@ async def test_gemini_partial_failure(monkeypatch):
     result = await score_jobs(jobs, PROFILE, gemini_api_key="k", gemini_model="m", top_n=15)
     assert result.engine == "gemini (partial: Gemini timed out)"
     assert sum(j.scoring_engine == "gemini" for j in result.jobs) == 10
+
+
+def test_scored_job_exposes_years_required():
+    scored = score_local([job("Data Engineer", "Python, SQL. 4-6 years of experience required.")], PROFILE)[0]
+    assert scored.years_required == 4
+    assert scored.model_dump()["years_required"] == 4
+    assert score_local([job("Data Engineer", "Python")], PROFILE)[0].years_required is None
+
+
+def test_stack_fit_penalises_a_title_stack_you_dont_have():
+    from app.services.scoring import STACK_NONE, STACK_PARTIAL, stack_fit
+
+    have = {"c#", ".net", "react", "python"}
+    assert stack_fit("Java Full Stack Developer", have) == (STACK_NONE, "title asks for Java, not in your skills")
+    assert stack_fit("Lead Engineer (Java, React)", have) == (STACK_PARTIAL, "title also asks for Java")
+    assert stack_fit("Full-stack Developer (React + .NET)", have) == (1.0, "")
+    assert stack_fit("Lead Software Engineer", have) == (1.0, "")
+
+
+def test_common_skills_count_for_less():
+    from app.services.scoring import skill_fit
+
+    have = {"html", "css", "git", "javascript"}
+    java_job = ["Java", "Spring Boot", "HTML", "CSS", "Git", "JavaScript"]
+    unweighted = len([s for s in java_job if s.lower() in have]) / len(java_job)  # 4/6
+    assert unweighted == pytest.approx(0.667, abs=0.01)
+    assert skill_fit(java_job, have) == pytest.approx(0.524, abs=0.01)  # HTML/CSS/Git weigh 0.4 each
+
+
+def test_java_job_ranks_below_matching_stack():
+    profile = ResumeProfile(target_roles=["Full Stack Engineer"], skills=["C#", ".NET", "React", "SQL", "HTML", "CSS", "Git"])
+    desc = "React, SQL, HTML, CSS, Git"
+    scored = score_local([job("Java Full Stack Developer", "Java, Spring Boot, " + desc),
+                          job(".NET Full Stack Developer", "C#, .NET, " + desc)], profile)
+    assert [j.title for j in scored] == [".NET Full Stack Developer", "Java Full Stack Developer"]
+    assert "title asks for Java" in scored[1].match_reasoning
+    assert scored[0].match_score - scored[1].match_score >= 25

@@ -45,7 +45,16 @@ CITY_ALIASES: dict[str, list[str]] = {
 MAX_RESUME_BYTES = 5 * 1024 * 1024  # 5 MB
 
 
+# Companies watched by default, until the list is edited on the Schedule & sources page.
 STARTER_ATS_BOARDS = [
+    # Large employers with Chennai offices
+    {"provider": "workday", "slug": "paypal.wd1/jobs", "label": "PayPal", "enabled": True},
+    {"provider": "workday", "slug": "relx.wd3/relx", "label": "RELX / LexisNexis", "enabled": True},
+    {"provider": "workday", "slug": "ncr.wd1/ext_apac", "label": "NCR", "enabled": True},
+    {"provider": "workday", "slug": "nttlimited.wd3/NTT_Careers", "label": "NTT DATA", "enabled": True},
+    {"provider": "smartrecruiters", "slug": "Freshworks", "label": "Freshworks", "enabled": True},
+    {"provider": "smartrecruiters", "slug": "NielsenIQ", "label": "NielsenIQ", "enabled": True},
+    # Global tech companies that hire remotely
     {"provider": "greenhouse", "slug": "stripe", "label": "Stripe", "enabled": True},
     {"provider": "greenhouse", "slug": "anthropic", "label": "Anthropic", "enabled": True},
     {"provider": "greenhouse", "slug": "figma", "label": "Figma", "enabled": True},

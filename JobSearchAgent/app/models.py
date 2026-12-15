@@ -1,7 +1,20 @@
 from __future__ import annotations
 
+import re
 from typing import Literal
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, computed_field
+
+_YEARS_REQUIRED = re.compile(
+    r"(?<![\d.])(\d{1,2})\s*\+?(?:\s*(?:-|–|to)\s*\d{1,2})?\s*\+?\s*(?:years?|yrs?)\b",
+    re.I,
+)
+
+
+def years_required(description: str) -> int | None:
+    """Smallest plausible 'N years' requirement in the first part of the description."""
+    found = [int(m.group(1)) for m in _YEARS_REQUIRED.finditer(description[:5000])]
+    found = [y for y in found if 0 < y <= 20]
+    return min(found) if found else None
 
 
 class ResumeProfile(BaseModel):
@@ -31,11 +44,25 @@ class ResumeUploadResult(BaseModel):
     reused: bool = False  # True = same file as before; saved profile kept, no AI analysis
 
 
+BoardProvider = Literal["greenhouse", "lever", "ashby", "workday", "smartrecruiters"]
+
+
 class ATSBoardConfig(BaseModel):
-    provider: Literal["greenhouse", "lever", "ashby"]
+    """A company careers board to watch. slug is the board id on that system;
+    for Workday it is "<tenant>.wd<N>/<site>", e.g. "paypal.wd1/jobs"."""
+    provider: BoardProvider
     slug: str = Field(min_length=1, max_length=120)
     label: str = ""
     enabled: bool = True
+
+
+class CompanyCheckRequest(BaseModel):
+    url: str = Field(min_length=4, max_length=500)
+
+
+class CompanyCheckResult(BaseModel):
+    board: ATSBoardConfig
+    job_count: int
 
 
 class ApiKeysInput(BaseModel):
@@ -86,6 +113,11 @@ class ScoredJob(JobListing):
     first_seen: str = ""                   # ISO timestamp of first sighting
     tracking_status: TrackingStatus | Literal[""] = ""
     appearances: int = 0                   # combined view only: number of saved searches it appeared in
+
+    @computed_field  # derived from the description, so older saved searches get it too
+    @property
+    def years_required(self) -> int | None:
+        return years_required(self.description)
 
 
 class StatusChange(BaseModel):
@@ -139,7 +171,7 @@ class SearchRequest(BaseModel):
     location: str = "Chennai"
     remote_only: bool = False
     max_results: int = Field(default=50, ge=5, le=200)
-    # Key-based sources (adzuna, jsearch, serpapi) report "skipped" when no key is set.
+    # Key-based sources (adzuna, jsearch, serpapi, google_careers) report "skipped" when no key is set.
     sources: list[str] = Field(
         default_factory=lambda: [
             "remotive",
@@ -150,9 +182,10 @@ class SearchRequest(BaseModel):
             "adzuna",
             "jsearch",
             "serpapi",
+            "google_careers",
         ]
     )
-    ats_boards: list[ATSBoardConfig] = Field(default_factory=list)
+    ats_boards: list[ATSBoardConfig] | None = None  # None = the starter list in config.py
     custom_query: str = ""
     api_keys: ApiKeysInput = Field(default_factory=ApiKeysInput)
 

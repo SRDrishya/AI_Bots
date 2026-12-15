@@ -7,6 +7,13 @@ A personal job-search assistant that runs on your own computer. Upload your resu
 - scores every job against your resume (with Gemini AI re-scoring the best matches)
 - runs a **daily search at 08:00 IST** and marks jobs you haven't seen before as **NEW**
 - tracks your applications (saved → applied → interviewing → offer / rejected)
+- watches a **list of companies you choose** (PayPal, NielsenIQ, Freshworks…): their own job boards on
+  Workday, SmartRecruiters, Greenhouse, Lever or Ashby are checked on every search, free and without
+  any key. Add a company by pasting its careers link on *Schedule & sources*
+- searches Google for openings posted on **company career pages** (company sites, Greenhouse, Lever,
+  Ashby, Workday, SmartRecruiters, Workable…), then **opens each link and reads the job** from the page
+  (real location, posting date and full description; on a careers list page it follows the matching
+  role links), and loads the full job board of companies it finds
 - exports results to **Excel / CSV** and writes **tailored cover letters**
 - rewrites your saved resume for a specific job (**📄 Tailor resume**): editable preview, then a one-page **PDF / DOCX**
 
@@ -56,14 +63,15 @@ Then open `.env` and fill in the keys you have. **All are optional:**
 | `GEMINI_API_KEY` | AI resume parsing, AI match scoring, cover letters, tailored resumes | https://aistudio.google.com/apikey | yes |
 | `ANTHROPIC_API_KEY` | Same AI features using Claude, instead of or as a fallback for Gemini (company research uses Claude's live web search) | https://console.anthropic.com → API keys | no (paid per use) |
 | `RAPIDAPI_KEY` | **JSearch** — Chennai jobs from LinkedIn, Naukri, Shine, company sites | https://rapidapi.com → subscribe to *JSearch* | 200 calls/month |
-| `SERPAPI_KEY` | **Google Jobs** — Chennai jobs | https://serpapi.com | 250 searches/month |
+| `SERPAPI_KEY` | **Google Jobs** — Chennai jobs, plus a **Google search of company career pages** | https://serpapi.com | 250 searches/month |
 | `ADZUNA_APP_ID` + `ADZUNA_APP_KEY` | **Adzuna India** | https://developer.adzuna.com | yes |
 | `GOOGLE_OAUTH_CLIENT_ID` + `GOOGLE_OAUTH_CLIENT_SECRET` | Connect a Gmail inbox for job-alert emails | Google Cloud Console (see below) | yes |
 | `MICROSOFT_OAUTH_CLIENT_ID` + `MICROSOFT_OAUTH_CLIENT_SECRET` | Connect a Hotmail/Outlook inbox for job-alert emails | Microsoft Entra admin center (see below) | yes |
 
-Without any keys you still get remote jobs from Himalayas, Remotive, Jobicy, Arbeitnow and company
-career boards, scored locally — but very few Chennai-office jobs. **JSearch and SerpAPI are the
-sources that find Chennai jobs**, so they are strongly recommended.
+Without any keys you still get remote jobs from Himalayas, Remotive, Jobicy and Arbeitnow, plus the
+jobs of the **companies you watch**, scored locally. The starter list includes several large Chennai
+employers; add more on *Schedule & sources* for more free Chennai coverage. **JSearch and SerpAPI**
+find Chennai jobs at companies you aren't watching, so they are still recommended.
 
 > **Keep `.env` private.** It holds your keys and is excluded from git. Never put real keys in
 > `.env.example` — that file is meant to be shared (a test fails if it contains a key).
@@ -195,8 +203,9 @@ closing it (or pressing `Ctrl+C`) stops the server.
   unless `NOTIFY_SEND_EMPTY=true`. If sending fails, the search still completes and the error is
   shown on *Schedule & sources* (or as a message after a manual search).
 
-**Quota:** one search uses 3 JSearch calls and 3 SerpAPI calls — a daily search uses about 93 of each
-per month, within the free tiers. The app reads the remaining quota from the providers (shown in the
+**Quota:** one search uses 3 JSearch calls and 5 SerpAPI calls (3 for Google Jobs, 2 for the
+company career-page search) — a daily search uses about 93 JSearch and 155 SerpAPI calls per month,
+within the free tiers. The app reads the remaining quota from the providers (shown in the
 header and on *Schedule & sources*) and skips a source when its quota is used up instead of failing.
 
 ## 7. Run the tests
@@ -231,7 +240,7 @@ Tests never use your real API keys or your `data/` folder.
 app/
   __main__.py        starts the server (python -m app)
   main.py            web API routes
-  config.py          settings, Chennai area names, company career boards
+  config.py          settings, Chennai area names, starter list of companies to watch
   sources/           job sources (free, company boards, JSearch/SerpAPI/Adzuna, quota guard)
   services/          resume parsing, filtering, scoring, storage, scheduler, export, cover letters
 static/index.html    the web page
