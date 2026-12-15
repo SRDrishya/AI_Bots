@@ -203,7 +203,13 @@
         </div>
         <span class="grow"></span>
         <label class="inline small muted">Sort
-          <select id="sort"><option value="score">Best match</option><option value="date">Newest</option></select>
+          <select id="sort">
+            <option value="score">Best match</option>
+            <option value="date">Posted: newest first</option>
+            <option value="date-asc">Posted: oldest first</option>
+            <option value="exp-asc">Experience: least first</option>
+            <option value="exp-desc">Experience: most first</option>
+          </select>
         </label>
       </div>
       <div id="jobs"></div>
@@ -387,7 +393,7 @@ function ago(iso) {
 const fmtDateTime = iso => iso ? new Date(iso).toLocaleString([], { dateStyle: "medium", timeStyle: "short" }) : "—";
 const SOURCE_LABEL = { remotive: "Remotive", arbeitnow: "Arbeitnow", himalayas: "Himalayas", jobicy: "Jobicy",
   ats_boards: "Company boards", greenhouse: "Greenhouse", lever: "Lever", ashby: "Ashby",
-  adzuna: "Adzuna", jsearch: "JSearch", serpapi: "Google Jobs" };
+  adzuna: "Adzuna", jsearch: "JSearch", serpapi: "Google Jobs", google_careers: "Company sites (Google)" };
 const EXCLUDE_LABEL = { remote_restricted: "remote but restricted to other countries", other_city: "other Indian cities",
   other_country: "outside India", unknown_location: "no clear location", not_remote: "not remote", dismissed: "dismissed by you" };
 const STATUSES = ["saved", "applied", "interviewing", "offer", "rejected", "dismissed"];
@@ -632,13 +638,28 @@ function renderResults() {
   renderJobs();
 }
 
+// Jobs with no posted date / no stated years always go last, whichever direction is chosen.
+const byKnown = (val, dir) => (a, b) => {
+  const x = val(a), y = val(b);
+  if (x == null || y == null) return (x == null) - (y == null);
+  return dir * (x - y) || b.match_score - a.match_score;
+};
+const postedTime = j => Date.parse(j.posted_at) || null;
+const SORTERS = {
+  "date": byKnown(postedTime, -1),
+  "date-asc": byKnown(postedTime, 1),
+  "exp-asc": byKnown(j => j.years_required, 1),
+  "exp-desc": byKnown(j => j.years_required, -1),
+};
+
 function visibleJobs() {
   let jobs = [...(state.search?.response.jobs || [])];
   const f = state.filter;
   if (f === "new") jobs = jobs.filter(j => j.is_new);
   if (f === "local" || f === "remote") jobs = jobs.filter(j => j.location_match === f);
   if (f === "untracked") jobs = jobs.filter(j => !j.tracking_status);
-  if (state.sort === "date") jobs.sort((a, b) => (Date.parse(b.posted_at) || 0) - (Date.parse(a.posted_at) || 0));
+  const sorter = SORTERS[state.sort];
+  if (sorter) jobs.sort(sorter);
   return jobs;
 }
 
@@ -667,7 +688,8 @@ function jobCard(j) {
         h("span", {}, (j.location_match === "local" ? "📍 " : "🌐 ") + j.location),
         j.salary ? h("span", {}, j.salary) : null,
         j.employment_type ? h("span", {}, j.employment_type) : null,
-        j.posted_at ? h("span", {}, "Posted " + ago(j.posted_at)) : null),
+        j.posted_at ? h("span", {}, "Posted " + ago(j.posted_at)) : null,
+        j.years_required != null ? h("span", {}, `${j.years_required}+ yrs exp`) : null),
       j.match_reasoning ? h("div", { class: "reason" }, j.match_reasoning) : null,
       (j.matched_skills.length || j.missing_skills.length) ? h("div", { class: "skills" },
         j.matched_skills.slice(0, 10).map(s => h("span", { class: "chip good" }, "✓ " + s)),
@@ -1154,7 +1176,7 @@ function renderSettings() {
         h("td", {}, SOURCE_LABEL[src.name] || src.name),
         h("td", { class: "small muted" }, { remotive: "Remote, worldwide", arbeitnow: "Remote (mostly Europe)", himalayas: "Remote, open to India",
           jobicy: "Remote, worldwide", ats_boards: "Company career pages", adzuna: "India (Chennai)", jsearch: "India: LinkedIn, Naukri, Shine…",
-          serpapi: "Google Jobs India" }[src.name] || ""),
+          serpapi: "Google Jobs India", google_careers: "Google search of company career pages (shares the Google Jobs quota)" }[src.name] || ""),
         h("td", {}, src.needs_key ? h("span", { class: "chip " + (src.configured ? "good" : "warn") }, src.configured ? "configured" : "not set") : h("span", { class: "muted small" }, "not needed")),
         h("td", {}, left !== null ? `${left}${q?.reset_at ? ` · resets ${new Date(q.reset_at).toLocaleDateString()}` : ""}` : src.needs_key && src.configured ? h("span", { class: "muted small" }, "checked on next search") : "—"));
     }),

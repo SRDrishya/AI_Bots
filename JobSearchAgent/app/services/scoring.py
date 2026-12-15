@@ -23,7 +23,7 @@ from datetime import datetime, timedelta, timezone
 
 from pydantic import BaseModel, Field
 
-from app.models import JobListing, ResumeProfile, ScoredJob
+from app.models import JobListing, ResumeProfile, ScoredJob, years_required
 from app.services.ai import ai_available, generate_json
 from app.services.gemini import GeminiError
 from app.services.skills import extract_skills, normalize_skill
@@ -71,10 +71,6 @@ _LEVELS = [
     (1, re.compile(r"\b(junior|jr\.?|associate|entry)\b", re.I)),
 ]
 _PROFILE_LEVEL = {"entry": 0, "junior": 1, "mid": 2, "senior": 3, "lead": 4}
-_YEARS_REQUIRED = re.compile(
-    r"(?<![\d.])(\d{1,2})\s*\+?(?:\s*(?:-|–|to)\s*\d{1,2})?\s*\+?\s*(?:years?|yrs?)\b",
-    re.I,
-)
 
 
 def job_level(title: str) -> int | None:
@@ -91,13 +87,6 @@ def candidate_level(profile: ResumeProfile) -> int | None:
     if y is None:
         return None
     return 0 if y < 1 else 1 if y < 3 else 2 if y < 6 else 3 if y < 10 else 4
-
-
-def years_required(description: str) -> int | None:
-    """Smallest plausible 'N years' requirement in the first part of the description."""
-    found = [int(m.group(1)) for m in _YEARS_REQUIRED.finditer(description[:5000])]
-    found = [y for y in found if 0 < y <= 20]
-    return min(found) if found else None
 
 
 def level_fit(job: JobListing, profile: ResumeProfile) -> tuple[float, list[str]]:

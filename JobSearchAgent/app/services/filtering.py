@@ -127,7 +127,7 @@ _TITLE_SYNONYMS = {"sr": "senior", "jr": "junior", "engg": "engineer", "enginner
 _TITLE_DROP = {"remote", "hybrid", "onsite", "full", "time", "fulltime", "contract", "permanent",
                "wfh", "work", "from", "home", "the", "a", "an", "for", "in", "at", "with"}
 _ATS = {"greenhouse", "lever", "ashby"}
-_SOURCE_RANK = {**dict.fromkeys(_ATS, 3), "serpapi": 2, "jsearch": 2, "adzuna": 2}
+_SOURCE_RANK = {**dict.fromkeys(_ATS, 3), "serpapi": 2, "google_careers": 2, "jsearch": 2, "adzuna": 2}
 TITLE_SIMILARITY = 0.88
 
 

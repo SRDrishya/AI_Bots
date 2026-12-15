@@ -183,3 +183,10 @@ async def test_gemini_partial_failure(monkeypatch):
     result = await score_jobs(jobs, PROFILE, gemini_api_key="k", gemini_model="m", top_n=15)
     assert result.engine == "gemini (partial: Gemini timed out)"
     assert sum(j.scoring_engine == "gemini" for j in result.jobs) == 10
+
+
+def test_scored_job_exposes_years_required():
+    scored = score_local([job("Data Engineer", "Python, SQL. 4-6 years of experience required.")], PROFILE)[0]
+    assert scored.years_required == 4
+    assert scored.model_dump()["years_required"] == 4
+    assert score_local([job("Data Engineer", "Python")], PROFILE)[0].years_required is None

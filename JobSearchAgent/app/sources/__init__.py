@@ -10,6 +10,7 @@ import httpx
 from app.config import STARTER_ATS_BOARDS
 from app.models import ATSBoardConfig, JobListing, SearchRequest, SourceStatus
 from app.sources.ats import fetch_ats_boards
+from app.sources.careers import fetch_google_careers
 from app.sources.base import SearchContext, SourceSkipped, TitleMatcher, build_queries, new_client, resolve_keys
 from app.sources.free import fetch_arbeitnow, fetch_himalayas, fetch_jobicy, fetch_remotive
 from app.sources.paid import fetch_adzuna, fetch_jsearch, fetch_serpapi
@@ -28,6 +29,7 @@ SOURCES: dict[str, SourceFn] = {
     "adzuna": fetch_adzuna,
     "jsearch": fetch_jsearch,
     "serpapi": fetch_serpapi,
+    "google_careers": fetch_google_careers,
 }
 SOURCE_TIMEOUT = 45.0
 

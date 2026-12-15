@@ -58,7 +58,7 @@ from app.sources.quota import QuotaTracker
 log = logging.getLogger(__name__)
 STATIC_DIR = BASE_DIR / "static"
 KEYED_SOURCES = {"adzuna": ("adzuna_app_id", "adzuna_app_key"), "jsearch": ("rapidapi_key",),
-                 "serpapi": ("serpapi_key",)}
+                 "serpapi": ("serpapi_key",), "google_careers": ("serpapi_key",)}
 
 
 class SourceInfo(BaseModel):

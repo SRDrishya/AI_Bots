@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 
 import httpx
 import pytest
@@ -462,3 +463,147 @@ async def test_serpapi_syncs_from_account_endpoint():
         await fetch_serpapi(make_ctx(keys=ApiKeysInput(serpapi_key="k"), quota=quota), client)
     assert calls == ["/account.json", "/search.json", "/search.json"]  # trimmed from 3 to 2
     assert quota.remaining("serpapi") == 0
+
+
+# ------------------------------------------------------------------ Google search of company career pages
+from app.sources.careers import _company_from_url, _title_and_company, fetch_google_careers  # noqa: E402
+
+
+async def test_google_careers_skipped_without_key():
+    with pytest.raises(SourceSkipped):
+        await fetch_google_careers(make_ctx(), mock_client(lambda r: httpx.Response(500)))
+
+
+def _ld(**posting) -> str:
+    return ('<html><script type="application/ld+json">'
+            + json.dumps({"@context": "https://schema.org", "@type": "JobPosting", **posting}) + "</script></html>")
+
+
+async def test_google_careers_reads_pages_and_expands_ats_boards():
+    searches = []
+    pages = {
+        # a job page with schema.org JobPosting data
+        "/jobs/123": _ld(title="Senior Data Engineer", hiringOrganization={"name": "Acme Corp"},
+                         datePosted="2026-12-03", description="<p>5+ years with Spark</p>",
+                         employmentType="FULL_TIME",
+                         jobLocation={"address": {"addressLocality": "Chennai", "addressCountry": "IN"}}),
+        # a careers list page: follow the matching role link
+        "/open-roles": '<a href="/jobs/55">Data Engineer</a> <a href="/jobs/56">Recruiter</a>'
+                       '<a href="https://other.com/x">Data Engineer</a>',
+        "/jobs/55": _ld(title="Data Engineer", hiringOrganization="Acme Corp", url="https://careers.acme.com/jobs/55",
+                        jobLocationType="TELECOMMUTE", applicantLocationRequirements={"name": "India"}),
+    }
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        host, path = request.url.host, request.url.path
+        if host == "serpapi.com":
+            searches.append(request.url.params["q"])
+            if len(searches) > 1:
+                return httpx.Response(200, json={"error": "Google hasn't returned any results for this query."})
+            return httpx.Response(200, json={"organic_results": [
+                {"title": "Senior Data Engineer | Acme", "link": "https://careers.acme.com/jobs/123"},
+                {"title": "Open roles | Acme", "link": "https://careers.acme.com/open-roles"},
+                {"title": "Data Engineer - Myworkdayjobs.com",
+                 "link": "https://beta.wd3.myworkdayjobs.com/en-US/ext/job/Chennai/Data-Engineer_R1"},
+                {"title": "Data Engineer - Gamma", "link": "https://gamma.com/careers/7", "snippet": "Chennai office"},
+                {"title": "Data Engineer", "link": "https://www.linkedin.com/jobs/view/1"},             # portal
+                {"title": "Job Application for Data Engineer at Zeta",
+                 "link": "https://job-boards.greenhouse.io/zeta/jobs/77"},
+                {"title": "Data Engineer - Stripe", "link": "https://boards.greenhouse.io/stripe/jobs/5"},  # known
+                {"title": "Careers | Nuro", "link": "https://job-boards.greenhouse.io/nuro"},  # no matching role
+                {"title": "Data Engineer - Jobgether", "link": "https://jobs.lever.co/jobgether/1"},  # aggregator
+            ]})
+        if host == "careers.acme.com" and path in pages:
+            return httpx.Response(200, text=pages[path], headers={"content-type": "text/html"})
+        if host == "beta.wd3.myworkdayjobs.com":
+            assert path == "/wday/cxs/beta/ext/job/Chennai/Data-Engineer_R1"
+            return httpx.Response(200, json={
+                "jobPostingInfo": {"title": "Data Engineer", "location": "Chennai", "country": {"descriptor": "India"},
+                                   "startDate": "2026-12-01", "timeType": "Full time", "jobDescription": "<p>SQL</p>",
+                                   "externalUrl": "https://beta.wd3.myworkdayjobs.com/ext/job/Chennai/Data-Engineer_R1"},
+                "hiringOrganization": {"name": "Beta Ltd"}})
+        if host == "gamma.com":
+            return httpx.Response(503)  # unreadable: falls back to the Google result
+        assert path == "/v1/boards/zeta/jobs", request.url
+        return httpx.Response(200, json={"jobs": [
+            {"id": 77, "title": "Data Engineer", "location": {"name": "Chennai, India"}, "absolute_url": "https://z/77"},
+            {"id": 78, "title": "Recruiter", "location": {"name": "Chennai, India"}, "absolute_url": "https://z/78"},
+        ]})
+
+    ctx = make_ctx(keys=ApiKeysInput(serpapi_key="k"),
+                   ats_boards=[ATSBoardConfig(provider="greenhouse", slug="stripe")])
+    async with mock_client(handler) as client:
+        jobs, message = await fetch_google_careers(ctx, client)
+
+    assert len(searches) == 2 and searches[0].startswith("Data Engineer Chennai (") and "remote India" in searches[1]
+    assert message == "read 3/4 career pages, 1 company boards"
+    by_url = {j.url: j for j in jobs}
+    assert len(jobs) == 5
+    zeta = by_url["https://z/77"]
+    assert zeta.source == "greenhouse"
+    acme = by_url["https://careers.acme.com/jobs/123"]
+    assert (acme.source, acme.title, acme.company, acme.location) == (
+        "google_careers", "Senior Data Engineer", "Acme Corp", "Chennai, India")
+    assert acme.posted_at.startswith("2026-12-03") and acme.employment_type == "Full Time"
+    assert acme.description == "5+ years with Spark"
+    followed = by_url["https://careers.acme.com/jobs/55"]
+    assert followed.remote and followed.location == "Remote (India)"
+    beta = by_url["https://beta.wd3.myworkdayjobs.com/ext/job/Chennai/Data-Engineer_R1"]
+    assert (beta.company, beta.location, beta.description) == ("Beta Ltd", "Chennai, India", "SQL")
+    gamma = by_url["https://gamma.com/careers/7"]
+    assert (gamma.title, gamma.location, gamma.description) == ("Data Engineer", "Chennai, India", "Chennai office")
+
+
+def test_json_ld_postings_handles_graph_and_lists():
+    from app.sources.pages import json_ld_postings
+
+    html_doc = ('<script type="application/ld+json">{"@graph": [{"@type": "Organization"},'
+                ' {"@type": ["JobPosting"], "title": "A"}]}</script>'
+                '<script type="application/ld+json">[{"@type": "JobPosting", "title": "B"}]</script>'
+                '<script type="application/ld+json">{not json</script>')
+    assert [p["title"] for p in json_ld_postings(html_doc)] == ["A", "B"]
+
+
+async def test_google_careers_respects_shared_serpapi_quota():
+    from app.sources.quota import QuotaTracker
+
+    quota = QuotaTracker(_MemDocs())
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={"total_searches_left": 0})
+
+    async with mock_client(handler) as client:
+        with pytest.raises(SourceSkipped):
+            await fetch_google_careers(make_ctx(keys=ApiKeysInput(serpapi_key="k"), quota=quota), client)
+
+
+def test_google_careers_helpers():
+    assert _company_from_url("https://acme.wd3.myworkdayjobs.com/en-US/External/job/1") == "Acme"
+    assert _company_from_url("https://jobs.smartrecruiters.com/BoschGroup/123") == "BoschGroup"
+    assert _company_from_url("https://careers.freshworks.com/jobs/1") == "Freshworks"
+    matcher = TitleMatcher(["Data Engineer"], [], [])
+    assert _title_and_company("Job Details | Data Engineer | Zoho", matcher) == ("Data Engineer", "Zoho")
+    assert _title_and_company("Careers | Acme", matcher) is None
+    assert _title_and_company("Data Engineer - Chennai, Tamil Nadu, India", matcher) == ("Data Engineer", "")
+    assert _title_and_company("Data Engineer @ Tekion - Jobs", matcher) == ("Data Engineer", "Tekion")
+    assert _title_and_company("Data Engineer - RELX Jobs", matcher) == ("Data Engineer", "RELX")
+
+
+async def test_read_page_workable_and_company_cleanup():
+    from app.sources.careers import _tidy_company
+    from app.sources.pages import read_page
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.url.path == "/api/v2/accounts/salvo-software/jobs/0EE8"
+        return httpx.Response(200, json={
+            "title": "Lead AI Engineer", "remote": True, "published": "2026-11-25T00:00:00.000Z",
+            "locations": [{"city": "", "country": "Mexico"}, {"city": "", "country": "United States"}],
+            "description": "<p>Build agents</p>", "requirements": "<li>6+ years</li>"})
+
+    async with mock_client(handler) as client:
+        [job] = await read_page("https://apply.workable.com/salvo-software/j/0EE8/", client, TitleMatcher([], [], []))
+    assert job.location == "Remote (Mexico / United States)" and job.remote
+    assert job.description == "Build agents\n6+ years" and job.posted_at.startswith("2026-11-25")
+    assert _tidy_company(job, None).company == "Salvo Software"
+    assert _tidy_company(job.model_copy(update={"company": "0659 PayPal India Private Limited"}), None).company \
+        == "PayPal India Private Limited"

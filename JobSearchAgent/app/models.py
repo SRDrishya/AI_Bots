@@ -1,7 +1,20 @@
 from __future__ import annotations
 
+import re
 from typing import Literal
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, computed_field
+
+_YEARS_REQUIRED = re.compile(
+    r"(?<![\d.])(\d{1,2})\s*\+?(?:\s*(?:-|–|to)\s*\d{1,2})?\s*\+?\s*(?:years?|yrs?)\b",
+    re.I,
+)
+
+
+def years_required(description: str) -> int | None:
+    """Smallest plausible 'N years' requirement in the first part of the description."""
+    found = [int(m.group(1)) for m in _YEARS_REQUIRED.finditer(description[:5000])]
+    found = [y for y in found if 0 < y <= 20]
+    return min(found) if found else None
 
 
 class ResumeProfile(BaseModel):
@@ -87,6 +100,11 @@ class ScoredJob(JobListing):
     tracking_status: TrackingStatus | Literal[""] = ""
     appearances: int = 0                   # combined view only: number of saved searches it appeared in
 
+    @computed_field  # derived from the description, so older saved searches get it too
+    @property
+    def years_required(self) -> int | None:
+        return years_required(self.description)
+
 
 class StatusChange(BaseModel):
     status: TrackingStatus
@@ -139,7 +157,7 @@ class SearchRequest(BaseModel):
     location: str = "Chennai"
     remote_only: bool = False
     max_results: int = Field(default=50, ge=5, le=200)
-    # Key-based sources (adzuna, jsearch, serpapi) report "skipped" when no key is set.
+    # Key-based sources (adzuna, jsearch, serpapi, google_careers) report "skipped" when no key is set.
     sources: list[str] = Field(
         default_factory=lambda: [
             "remotive",
@@ -150,6 +168,7 @@ class SearchRequest(BaseModel):
             "adzuna",
             "jsearch",
             "serpapi",
+            "google_careers",
         ]
     )
     ats_boards: list[ATSBoardConfig] = Field(default_factory=list)
