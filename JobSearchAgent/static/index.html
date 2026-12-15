@@ -279,6 +279,17 @@
       <div id="sc-state" class="small" style="margin-top:12px"></div>
     </div>
     <div class="panel">
+      <h2>Companies to watch</h2>
+      <p class="muted small" style="margin-top:0">Every search checks these companies' own job boards for your roles. It's free and uses no API quota.
+        Paste a link to the company's careers or job page. Workday, SmartRecruiters, Greenhouse, Lever and Ashby boards are supported, as are company career pages that link to one.</p>
+      <div class="row">
+        <label class="field grow"><span>Careers link</span><input type="text" id="co-url" placeholder="https://company.wd3.myworkdayjobs.com/External"></label>
+        <label class="field"><span>Name (optional)</span><input type="text" id="co-label" size="16"></label>
+        <button class="btn primary" id="co-add" style="margin-top:18px">Add company</button>
+      </div>
+      <div style="overflow-x:auto;margin-top:12px"><table id="companies-table"></table></div>
+    </div>
+    <div class="panel">
       <h2>Sources &amp; quota</h2>
       <div style="overflow-x:auto"><table id="sources-table"></table></div>
       <p class="muted small">API keys live in the <code>.env</code> file next to the app. Free quotas are read from the providers, so usage outside this app is counted too.</p>
@@ -414,7 +425,7 @@ function showTab(name) {
   if (name === "tracker") loadTracker();
   if (name === "history") loadHistory();
   if (name === "email") { loadEmailAccounts(); loadSavedEmailJobs(); }
-  if (name === "settings") renderSettings();
+  if (name === "settings") { renderSettings(); loadCompanies(); }
 }
 
 // ---------------------------------------------------------------- status / header
@@ -1221,6 +1232,52 @@ async function pollSchedule() {
     }
   } finally { polling = false; }
 }
+
+// ---------------------------------------------------------------- companies to watch
+const BOARD_LABEL = { workday: "Workday", smartrecruiters: "SmartRecruiters", greenhouse: "Greenhouse", lever: "Lever", ashby: "Ashby" };
+const COMPANY_ERROR = {
+  unsupported_link: "That link isn't on a job board the app can read. Open the company's careers page, click through to its list of jobs, and paste that link.",
+  unreachable: "Couldn't read that company's jobs right now. Check the link and try again.",
+};
+const boardTitle = b => b.label || b.slug.split("/")[0].split(".")[0].replace(/[-_]+/g, " ");
+
+async function loadCompanies() {
+  try { state.companies = await api("/api/companies"); renderCompanies(); }
+  catch (e) { toast(e.message, true); }
+}
+async function saveCompanies(list) {
+  state.companies = await api("/api/companies", { method: "PUT", body: list });
+  renderCompanies();
+}
+function renderCompanies() {
+  const list = state.companies || [];
+  clear($("#companies-table"),
+    list.length ? h("tr", {}, ["Company", "Job board", "Watching", ""].map(t => h("th", {}, t))) : null,
+    list.length ? list.map((b, i) => h("tr", {},
+      h("td", {}, boardTitle(b)),
+      h("td", { class: "small muted" }, `${BOARD_LABEL[b.provider] || b.provider} · ${b.slug}`),
+      h("td", {}, h("input", { type: "checkbox", checked: b.enabled, title: "Include in searches",
+        onchange: e => saveCompanies(list.map((x, j) => j === i ? { ...x, enabled: e.target.checked } : x)).catch(err => toast(err.message, true)) })),
+      h("td", {}, h("button", { class: "btn sm", onclick: () => saveCompanies(list.filter((_, j) => j !== i))
+        .then(() => toast(`Removed ${boardTitle(b)}`)).catch(err => toast(err.message, true)) }, "Remove"))))
+      : h("tr", {}, h("td", { class: "muted small" }, "No companies yet. Add one above.")));
+}
+$("#co-add").addEventListener("click", async () => {
+  const url = $("#co-url").value.trim();
+  if (!url) return toast("Paste a careers link first", true);
+  const btn = $("#co-add");
+  btn.disabled = true; btn.textContent = "Checking…";
+  try {
+    const { board, job_count } = await api("/api/companies/check", { method: "POST", body: { url } });
+    board.label = $("#co-label").value.trim() || board.label || boardTitle(board).replace(/\b\w/g, c => c.toUpperCase());
+    const list = state.companies || [];
+    const exists = list.some(b => b.provider === board.provider && b.slug.toLowerCase() === board.slug.toLowerCase());
+    await saveCompanies(exists ? list : [...list, board]);
+    $("#co-url").value = ""; $("#co-label").value = "";
+    toast(exists ? `${board.label} is already on the list` : `Added ${board.label}: ${job_count} open jobs on its board`);
+  } catch (e) { toast(COMPANY_ERROR[e.message] || e.message, true); }
+  finally { btn.disabled = false; btn.textContent = "Add company"; }
+});
 
 // ---------------------------------------------------------------- email opportunities
 function renderEmailAccounts() {

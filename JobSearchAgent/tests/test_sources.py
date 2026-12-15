@@ -7,6 +7,7 @@ import httpx
 import pytest
 
 import app.sources as sources_mod
+from app.config import STARTER_ATS_BOARDS
 from app.models import ApiKeysInput, ATSBoardConfig, ResumeProfile, SearchRequest
 from app.sources import fetch_all
 from app.sources.ats import fetch_ats_boards
@@ -394,7 +395,7 @@ def test_request_keys_override_env(monkeypatch):
     assert ctx.keys.serpapi_key == "from-request"
     assert ctx.keys.rapidapi_key == "env-rapid"
     assert ctx.city == "Chennai"
-    assert len(ctx.ats_boards) == 10  # falls back to config list
+    assert len(ctx.ats_boards) == len(STARTER_ATS_BOARDS)  # falls back to config list
 
 
 # ------------------------------------------------------------------ quota guard
@@ -607,3 +608,92 @@ async def test_read_page_workable_and_company_cleanup():
     assert _tidy_company(job, None).company == "Salvo Software"
     assert _tidy_company(job.model_copy(update={"company": "0659 PayPal India Private Limited"}), None).company \
         == "PayPal India Private Limited"
+
+
+# ------------------------------------------------------------------ watched companies: Workday / SmartRecruiters
+from app.sources.ats import board_from_url, count_board_jobs, discover_board  # noqa: E402
+
+
+@pytest.mark.parametrize(("url", "provider", "slug"), [
+    ("https://boards.greenhouse.io/stripe", "greenhouse", "stripe"),
+    ("https://job-boards.greenhouse.io/toast/jobs/8022867", "greenhouse", "toast"),
+    ("https://jobs.lever.co/spotify/abc-123", "lever", "spotify"),
+    ("https://jobs.ashbyhq.com/openai", "ashby", "openai"),
+    ("https://paypal.wd1.myworkdayjobs.com/en-US/jobs/job/Chennai/Sr-Engineer_R1", "workday", "paypal.wd1/jobs"),
+    ("https://NCR.wd1.myworkdayjobs.com/ext_apac", "workday", "ncr.wd1/ext_apac"),
+    ("https://jobs.smartrecruiters.com/Freshworks/744000150608630-lead", "smartrecruiters", "Freshworks"),
+    ("https://careers.smartrecruiters.com/NielsenIQ", "smartrecruiters", "NielsenIQ"),
+])
+def test_board_from_url(url, provider, slug):
+    board = board_from_url(url)
+    assert (board.provider, board.slug) == (provider, slug)
+
+
+def test_board_from_url_rejects_other_links():
+    assert board_from_url("https://www.zoho.com/careers.html") is None
+    assert board_from_url("https://paypal.wd1.myworkdayjobs.com/wday/cxs/paypal/jobs") is None
+
+
+async def test_discover_board_reads_company_careers_page():
+    page = '<a href="https://acme.wd5.myworkdayjobs.com/en-US/AcmeCareers">See openings</a>'
+    async with mock_client(lambda r: httpx.Response(200, text=page)) as client:
+        board = await discover_board("https://www.acme.com/careers", client)
+    assert (board.provider, board.slug) == ("workday", "acme.wd5/AcmeCareers")
+
+
+async def test_workday_board_searches_and_opens_best_matches():
+    searched = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "POST":
+            assert request.url.path == "/wday/cxs/beta/ext/jobs"
+            searched.append(json.loads(request.content)["searchText"])
+            return httpx.Response(200, json={"total": 3, "jobPostings": [
+                {"title": "Data Engineer", "locationsText": "Leeds", "postedOn": "Posted 3 Days Ago",
+                 "externalPath": "/job/Leeds/Data-Engineer_R2"},
+                {"title": "Senior Data Engineer", "locationsText": "Chennai, Tamil Nadu, India",
+                 "postedOn": "Posted Today", "externalPath": "/job/Chennai/Senior-Data-Engineer_R1"},
+                {"title": "Recruiter", "locationsText": "Chennai", "externalPath": "/job/Chennai/Recruiter_R3"},
+            ]})
+        if request.url.path.endswith("Senior-Data-Engineer_R1"):
+            return httpx.Response(200, json={
+                "jobPostingInfo": {"title": "Senior Data Engineer", "location": "Chennai", "startDate": "2026-12-14",
+                                   "country": {"descriptor": "India"}, "jobDescription": "<p>Spark, 5+ years</p>"},
+                "hiringOrganization": {"name": "0042 Beta India Pvt Ltd"}})
+        return httpx.Response(500)  # detail unavailable: the list entry is kept
+
+    board = ATSBoardConfig(provider="workday", slug="beta.wd3/ext", label="Beta")
+    async with mock_client(handler) as client:
+        jobs, message = await fetch_ats_boards(make_ctx(ats_boards=[board]), client)
+    assert searched == ["Data Engineer Chennai", "Python Data Engineer Chennai", "Data Engineer India"]
+    assert message == "1/1 boards ok"
+    chennai, leeds = jobs
+    assert (chennai.source, chennai.company, chennai.location, chennai.description) == (
+        "workday", "Beta India Pvt Ltd", "Chennai, India", "Spark, 5+ years")
+    assert chennai.url == "https://beta.wd3.myworkdayjobs.com/en-US/ext/job/Chennai/Senior-Data-Engineer_R1"
+    assert (leeds.company, leeds.location, leeds.description) == ("Beta", "Leeds", "")
+
+
+async def test_smartrecruiters_board_and_counts():
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/v1/companies/Acme/postings":
+            if request.url.params.get("limit") == "1":
+                return httpx.Response(200, json={"totalFound": 42, "content": []})
+            assert request.url.params["country"] == "in"
+            return httpx.Response(200, json={"content": [
+                {"id": "11", "name": "Data Engineer", "releasedDate": "2026-12-01T00:00:00Z",
+                 "company": {"name": "Acme"}, "location": {"fullLocation": "Chennai, TN, India", "remote": False}},
+                {"id": "12", "name": "Account Manager", "location": {"city": "Chennai"}},
+            ]})
+        assert request.url.path == "/v1/companies/Acme/postings/11"
+        return httpx.Response(200, json={
+            "name": "Data Engineer", "company": {"name": "Acme"}, "releasedDate": "2026-12-01T00:00:00Z",
+            "location": {"fullLocation": "Chennai, TN, India"},
+            "jobAd": {"sections": {"jobDescription": {"text": "<p>Build pipelines</p>"}}}})
+
+    board = ATSBoardConfig(provider="smartrecruiters", slug="Acme")
+    async with mock_client(handler) as client:
+        jobs, _ = await fetch_ats_boards(make_ctx(ats_boards=[board]), client)
+        assert await count_board_jobs(board, client) == 42
+    [job] = jobs
+    assert (job.source, job.location, job.description) == ("smartrecruiters", "Chennai, TN, India", "Build pipelines")

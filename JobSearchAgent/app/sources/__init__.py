@@ -53,7 +53,7 @@ def build_context(request: SearchRequest, quota: QuotaTracker | None = None) -> 
     queries = build_queries(request.profile, request.custom_query)
     if not queries:
         raise ValueError("No search terms: upload a resume or enter a custom query.")
-    boards = request.ats_boards or [ATSBoardConfig(**b) for b in STARTER_ATS_BOARDS]
+    boards = request.ats_boards if request.ats_boards is not None else [ATSBoardConfig(**b) for b in STARTER_ATS_BOARDS]
     return SearchContext(
         queries=queries,
         location=request.location,

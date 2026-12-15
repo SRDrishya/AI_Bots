@@ -27,6 +27,8 @@ async def run_search(
 ) -> SearchResponse:
     """Run a full search. Raises ValueError if there's nothing to search for."""
     storage = storage or get_storage()
+    if request.ats_boards is None:  # the companies watched on the Schedule & sources page
+        request = request.model_copy(update={"ats_boards": storage.load_companies()})
     # Validates queries, resolves keys (request overrides .env), attaches the quota guard.
     ctx = build_context(request, quota=QuotaTracker(storage))
 

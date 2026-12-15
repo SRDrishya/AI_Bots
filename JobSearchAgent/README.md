@@ -7,6 +7,9 @@ A personal job-search assistant that runs on your own computer. Upload your resu
 - scores every job against your resume (with Gemini AI re-scoring the best matches)
 - runs a **daily search at 08:00 IST** and marks jobs you haven't seen before as **NEW**
 - tracks your applications (saved → applied → interviewing → offer / rejected)
+- watches a **list of companies you choose** (PayPal, NielsenIQ, Freshworks…): their own job boards on
+  Workday, SmartRecruiters, Greenhouse, Lever or Ashby are checked on every search, free and without
+  any key. Add a company by pasting its careers link on *Schedule & sources*
 - searches Google for openings posted on **company career pages** (company sites, Greenhouse, Lever,
   Ashby, Workday, SmartRecruiters, Workable…), then **opens each link and reads the job** from the page
   (real location, posting date and full description; on a careers list page it follows the matching
@@ -65,9 +68,10 @@ Then open `.env` and fill in the keys you have. **All are optional:**
 | `GOOGLE_OAUTH_CLIENT_ID` + `GOOGLE_OAUTH_CLIENT_SECRET` | Connect a Gmail inbox for job-alert emails | Google Cloud Console (see below) | yes |
 | `MICROSOFT_OAUTH_CLIENT_ID` + `MICROSOFT_OAUTH_CLIENT_SECRET` | Connect a Hotmail/Outlook inbox for job-alert emails | Microsoft Entra admin center (see below) | yes |
 
-Without any keys you still get remote jobs from Himalayas, Remotive, Jobicy, Arbeitnow and company
-career boards, scored locally — but very few Chennai-office jobs. **JSearch and SerpAPI are the
-sources that find Chennai jobs**, so they are strongly recommended.
+Without any keys you still get remote jobs from Himalayas, Remotive, Jobicy and Arbeitnow, plus the
+jobs of the **companies you watch**, scored locally. The starter list includes several large Chennai
+employers; add more on *Schedule & sources* for more free Chennai coverage. **JSearch and SerpAPI**
+find Chennai jobs at companies you aren't watching, so they are still recommended.
 
 > **Keep `.env` private.** It holds your keys and is excluded from git. Never put real keys in
 > `.env.example` — that file is meant to be shared (a test fails if it contains a key).
@@ -236,7 +240,7 @@ Tests never use your real API keys or your `data/` folder.
 app/
   __main__.py        starts the server (python -m app)
   main.py            web API routes
-  config.py          settings, Chennai area names, company career boards
+  config.py          settings, Chennai area names, starter list of companies to watch
   sources/           job sources (free, company boards, JSearch/SerpAPI/Adzuna, quota guard)
   services/          resume parsing, filtering, scoring, storage, scheduler, export, cover letters
 static/index.html    the web page

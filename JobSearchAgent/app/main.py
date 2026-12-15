@@ -18,6 +18,9 @@ from app.config import BASE_DIR, MAX_RESUME_BYTES, get_env_settings
 from app.models import (
     ApplicationKit,
     ApplicationKitRequest,
+    ATSBoardConfig,
+    CompanyCheckRequest,
+    CompanyCheckResult,
     CombinedSearch,
     EmailAccountsResponse,
     EmailJobsResponse,
@@ -52,7 +55,8 @@ from app.services.search import run_search
 from app.services.storage import Storage, get_storage, job_key
 from app.services.tailor import TailoredStore, prepare_tailored, refresh, render as render_tailored
 from app.sources import SOURCES
-from app.sources.base import resolve_keys
+from app.sources.ats import count_board_jobs, discover_board
+from app.sources.base import new_client, resolve_keys
 from app.sources.quota import QuotaTracker
 
 log = logging.getLogger(__name__)
@@ -253,6 +257,33 @@ def create_app(storage: Storage | None = None, start_scheduler: bool = True) -> 
     def put_profile(profile: ResumeProfile) -> ResumeProfile:
         store.save_profile(profile)
         return profile
+
+    # ------------------------------------------------------------------ companies to watch
+    @app.get("/api/companies", response_model=list[ATSBoardConfig])
+    def companies() -> list[ATSBoardConfig]:
+        return store.load_companies()
+
+    @app.put("/api/companies", response_model=list[ATSBoardConfig])
+    def save_companies(boards: list[ATSBoardConfig]) -> list[ATSBoardConfig]:
+        return store.save_companies(boards)
+
+    @app.post("/api/companies/check", response_model=CompanyCheckResult)
+    async def check_company(body: CompanyCheckRequest) -> CompanyCheckResult:
+        """Turn a careers link into a board to watch, and confirm its jobs can be read.
+        Errors are codes (detail): unsupported_link, unreachable."""
+        async with new_client() as client:
+            try:
+                board = await discover_board(body.url, client)
+            except Exception:
+                board = None
+            if board is None:
+                raise HTTPException(status_code=422, detail="unsupported_link")
+            try:
+                count = await count_board_jobs(board, client)
+            except Exception as exc:
+                log.info("Company board check failed for %s/%s: %r", board.provider, board.slug, exc)
+                raise HTTPException(status_code=422, detail="unreachable") from exc
+        return CompanyCheckResult(board=board, job_count=count)
 
     # ------------------------------------------------------------------ search
     @app.post("/api/search", response_model=SearchResponse)

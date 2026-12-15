@@ -336,3 +336,35 @@ def test_combined_view_endpoints(client):
     headers = [cell.value for cell in ws[1]]
     assert ws.cell(2, headers.index("Times seen") + 1).value == 2
     assert "Zoho" in client.get("/api/searches/combined/export?days=1&format=csv").content.decode("utf-8-sig")
+
+
+def test_companies_watch_list(client, monkeypatch):
+    from app.config import STARTER_ATS_BOARDS
+
+    assert len(client.get("/api/companies").json()) == len(STARTER_ATS_BOARDS)
+    boards = [{"provider": "workday", "slug": "paypal.wd1/jobs", "label": "PayPal", "enabled": True},
+              {"provider": "workday", "slug": "PAYPAL.wd1/jobs", "label": "dup", "enabled": True},
+              {"provider": "lever", "slug": "spotify", "label": "Spotify", "enabled": False}]
+    saved = client.put("/api/companies", json=boards).json()
+    assert [b["label"] for b in saved] == ["dup", "Spotify"]  # same board added twice: kept once
+    assert client.get("/api/companies").json() == saved
+    assert client.put("/api/companies", json=[]).json() == []
+    assert client.get("/api/companies").json() == []  # an emptied list stays empty
+
+
+def test_company_check(client, monkeypatch):
+    import app.main as main_mod
+    from app.models import ATSBoardConfig
+
+    async def discover(url, _client):
+        return ATSBoardConfig(provider="lever", slug="acme") if "acme" in url else None
+
+    async def count(board, _client):
+        return 7
+
+    monkeypatch.setattr(main_mod, "discover_board", discover)
+    monkeypatch.setattr(main_mod, "count_board_jobs", count)
+    ok = client.post("/api/companies/check", json={"url": "https://jobs.lever.co/acme"}).json()
+    assert ok == {"board": {"provider": "lever", "slug": "acme", "label": "", "enabled": True}, "job_count": 7}
+    bad = client.post("/api/companies/check", json={"url": "https://example.com/careers"})
+    assert bad.status_code == 422 and bad.json()["detail"] == "unsupported_link"

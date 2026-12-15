@@ -44,11 +44,25 @@ class ResumeUploadResult(BaseModel):
     reused: bool = False  # True = same file as before; saved profile kept, no AI analysis
 
 
+BoardProvider = Literal["greenhouse", "lever", "ashby", "workday", "smartrecruiters"]
+
+
 class ATSBoardConfig(BaseModel):
-    provider: Literal["greenhouse", "lever", "ashby"]
+    """A company careers board to watch. slug is the board id on that system;
+    for Workday it is "<tenant>.wd<N>/<site>", e.g. "paypal.wd1/jobs"."""
+    provider: BoardProvider
     slug: str = Field(min_length=1, max_length=120)
     label: str = ""
     enabled: bool = True
+
+
+class CompanyCheckRequest(BaseModel):
+    url: str = Field(min_length=4, max_length=500)
+
+
+class CompanyCheckResult(BaseModel):
+    board: ATSBoardConfig
+    job_count: int
 
 
 class ApiKeysInput(BaseModel):
@@ -171,7 +185,7 @@ class SearchRequest(BaseModel):
             "google_careers",
         ]
     )
-    ats_boards: list[ATSBoardConfig] = Field(default_factory=list)
+    ats_boards: list[ATSBoardConfig] | None = None  # None = the starter list in config.py
     custom_query: str = ""
     api_keys: ApiKeysInput = Field(default_factory=ApiKeysInput)
 

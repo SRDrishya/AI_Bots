@@ -29,8 +29,9 @@ from typing import Any
 
 from pydantic import ValidationError
 
-from app.config import IST, get_env_settings
+from app.config import IST, STARTER_ATS_BOARDS, get_env_settings
 from app.models import (
+    ATSBoardConfig,
     CombinedSearch,
     JobLink,
     ResumeFileInfo,
@@ -112,6 +113,24 @@ class Storage:
 
     def save_doc(self, name: str, data: Any) -> None:
         self._write(name, data)
+
+    # ------------------------------------------------------------------ companies to watch
+    def load_companies(self) -> list[ATSBoardConfig]:
+        """The watched company boards; the starter list until it has been edited."""
+        saved = self._read("companies.json", None)
+        raw = saved.get("companies", []) if isinstance(saved, dict) else STARTER_ATS_BOARDS
+        boards = []
+        for item in raw:
+            try:
+                boards.append(ATSBoardConfig(**item))
+            except (TypeError, ValidationError):
+                log.warning("Skipping invalid company in companies.json: %r", item)
+        return boards
+
+    def save_companies(self, boards: list[ATSBoardConfig]) -> list[ATSBoardConfig]:
+        unique = list({(b.provider, b.slug.lower()): b for b in boards}.values())
+        self._write("companies.json", {"saved_at": now_iso(), "companies": [b.model_dump() for b in unique]})
+        return unique
 
     # ------------------------------------------------------------------ profile
     def save_profile(self, profile: ResumeProfile) -> None:

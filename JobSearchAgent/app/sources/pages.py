@@ -43,6 +43,11 @@ def _country(value) -> str:
     return _COUNTRIES.get(name.strip().lower(), name.strip())
 
 
+def tidy_place(text: str) -> str:
+    """'Chennai, , India' -> 'Chennai, India'."""
+    return ", ".join(p.strip() for p in (text or "").split(",") if p.strip())
+
+
 def _as_list(value) -> list:
     return value if isinstance(value, list) else [value] if value else []
 
@@ -171,8 +176,8 @@ async def _smartrecruiters(m: re.Match, url: str, client: httpx.AsyncClient) -> 
     response.raise_for_status()
     d = response.json()
     loc = d.get("location") or {}
-    location = loc.get("fullLocation") or ", ".join(
-        p for p in (loc.get("city"), loc.get("region"), _country(loc.get("country"))) if p)
+    location = tidy_place(loc.get("fullLocation") or ", ".join(
+        p for p in (loc.get("city"), loc.get("region"), _country(loc.get("country"))) if p))
     remote = bool(loc.get("remote"))
     sections = (d.get("jobAd") or {}).get("sections") or {}
     description = "\n".join(html_to_text(s.get("text")) for k, s in sections.items()

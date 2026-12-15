@@ -6,6 +6,7 @@ Hybrid strategy (agreed requirement):
         35% skill fit   — share of the job's skills the candidate has
         25% text fit    — TF-IDF cosine, resume vs description (relative to best job)
      × level fit        — penalty for seniority / required-years mismatch
+     × stack fit        — penalty when the title names a stack you don't have ("Java Developer")
      + small bonuses    — local (Chennai) role, posted in the last week
   2. Gemini re-scores the top N (default 25) in batches of 10, adding reasoning
      and matched/missing skills. Final = 75% Gemini + 25% local. Any Gemini
@@ -33,6 +34,10 @@ log = logging.getLogger(__name__)
 
 W_TITLE, W_SKILLS, W_TEXT = 0.40, 0.35, 0.25
 LOCAL_BONUS, RECENT_BONUS = 3, 2
+# Skills nearly every web job lists: they count for less, so "HTML, CSS, Git" can't make a Java job a match.
+_COMMON_SKILLS = {"html", "css", "git", "rest apis", "agile", "scrum", "jira", "excel", "linux", "json"}
+COMMON_WEIGHT = 0.4
+STACK_NONE, STACK_PARTIAL = 0.6, 0.85  # title's technologies: none of them yours / only some
 GEMINI_TOP_N = 25
 GEMINI_BATCH = 10
 GEMINI_WEIGHT = 0.75
@@ -175,6 +180,31 @@ def _sentence(text: str) -> str:
     return (text[:1].upper() + text[1:] + ".") if text else ""
 
 
+def skill_fit(job_skills: list[str], have: set[str]) -> float:
+    """Weighted share of the job's skills you have; common skills count for less."""
+    if not job_skills:
+        return 0.5  # no detectable skills (very short description) -> neutral
+    weights = {s: COMMON_WEIGHT if s.lower() in _COMMON_SKILLS else 1.0 for s in job_skills}
+    core_first = sorted(job_skills, key=lambda s: -weights[s])[:8]  # the 8 that matter most
+    total = sum(weights[s] for s in core_first)
+    got = sum(w for s, w in weights.items() if s.lower() in have)
+    return min(1.0, got / total)
+
+
+def stack_fit(title: str, have: set[str]) -> tuple[float, str]:
+    """Penalty when the title names technologies you don't have, e.g. 'Java Full Stack Developer'."""
+    named = [s for s in extract_skills(title) if s.lower() not in _COMMON_SKILLS]
+    if not named:
+        return 1.0, ""
+    lacking = [s for s in named if s.lower() not in have]
+    if not lacking:
+        return 1.0, ""
+    listed = ", ".join(lacking)
+    if len(lacking) == len(named):
+        return STACK_NONE, f"title asks for {listed}, not in your skills"
+    return STACK_PARTIAL, f"title also asks for {listed}"
+
+
 def score_local(jobs: list[JobListing], profile: ResumeProfile) -> list[ScoredJob]:
     if not jobs:
         return []
@@ -191,15 +221,13 @@ def score_local(jobs: list[JobListing], profile: ResumeProfile) -> list[ScoredJo
         job_skills = extract_skills(f"{job.title}\n{job.description}\n{' '.join(job.tags)}")
         matched = [s for s in job_skills if s.lower() in have]
         missing = [s for s in job_skills if s.lower() not in have][:8]
-        if job_skills:
-            s_fit = min(1.0, len(matched) / min(len(job_skills), 8))
-        else:
-            s_fit = 0.5  # no detectable skills (very short description) -> neutral
+        s_fit = skill_fit(job_skills, have)
+        stack, stack_note = stack_fit(job.title, have)
 
         x_fit = sim / top_sim
         lvl, notes = level_fit(job, profile)
 
-        raw = (W_TITLE * t_fit + W_SKILLS * s_fit + W_TEXT * x_fit) * 100 * lvl
+        raw = (W_TITLE * t_fit + W_SKILLS * s_fit + W_TEXT * x_fit) * 100 * lvl * stack
         if job.location_match == "local":
             raw += LOCAL_BONUS
         if _is_recent(job.posted_at):
@@ -213,6 +241,8 @@ def score_local(jobs: list[JobListing], profile: ResumeProfile) -> list[ScoredJo
             reasons.append(f"title partly matches '{role}'")
         else:
             reasons.append("title differs from your target roles")
+        if stack_note:
+            reasons.append(stack_note)
         if job_skills:
             reasons.append(f"{len(matched)}/{len(job_skills)} listed skills matched")
         reasons.extend(notes)
