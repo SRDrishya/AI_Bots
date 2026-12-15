@@ -1,0 +1,24 @@
+name: Deploy to laptop Docker Desktop
+
+on:
+  push:
+    branches:
+      - main # change this if your branch has a different name
+
+jobs:
+  deploy:
+    runs-on: self-hosted
+    steps:
+      - name: Check out pushed code
+        uses: actions/checkout@v6
+
+      - name: Create .env
+        shell: pwsh
+        env:
+          APP_ENV_FILE: ${{ secrets.APP_ENV_FILE }}
+        run: |
+          [System.IO.File]::WriteAllText((Join-Path $PWD ".env"), $env:APP_ENV_FILE)
+
+      - name: Build and start the app
+        shell: pwsh
+        run: docker compose -p bhojanamitra up -d --build
