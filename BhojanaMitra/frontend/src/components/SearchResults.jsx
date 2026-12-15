@@ -2,6 +2,7 @@ import { Link } from 'react-router-dom'
 import { SEARCH_MESSAGES } from '../messages.js'
 import { DietBadge, LibraryLabel, recipeKey } from './RecipeCard.jsx'
 import { recipeMeta } from './recipeText.js'
+import RecipeImage from './RecipeImage.jsx'
 import TimeBadge from './TimeBadge.jsx'
 
 function ResultCard({ result, mode, onOpen }) {
@@ -10,6 +11,7 @@ function ResultCard({ result, mode, onOpen }) {
   const yourIngredients = mode === 'dish' ? matched.slice(1) : matched
   return (
     <button type="button" className={`recipe-card result-card ${canMake ? 'can-make' : ''}`} onClick={onOpen}>
+      <RecipeImage recipe={recipe} size="card" />
       <div className="title-line">
         <h3>{recipe.title}</h3>
         <DietBadge recipe={recipe} />

@@ -5,6 +5,7 @@ from pathlib import Path
 
 from app.models import ExtractedRecipes, RecipeDraft
 from app.services import ai
+from app.services.parser import parse_recipe_text
 from app.services.reader import read_source
 
 # Bump this when the prompt or recipe format changes: every file is then converted again
@@ -44,9 +45,19 @@ another field.
 """
 
 
+CODE_READER = "code"   # what converted_by says for recipes read by parser.py (never shown to people)
+
+
 async def convert_file(path: Path) -> tuple[list[RecipeDraft], str]:
-    """-> (recipes found in the file, AI model that read it). Raises UnsupportedFile or AIError."""
+    """-> (recipes found in the file, what read it). Raises UnsupportedFile or AIError.
+
+    Tidy text files are read by code (parser.py: free and instant); anything code isn't confident
+    about, and every PDF and photo, is read by AI."""
     source = read_source(path)
+    if source.is_text:
+        parsed = parse_recipe_text(source.text)
+        if parsed:
+            return parsed, CODE_READER
     result, model = await ai.extract_json(source=source, prompt=PROMPT, schema=ExtractedRecipes)
     recipes = [r for r in result.recipes if r.title.strip() and (r.ingredients or r.steps)]
     return recipes, model

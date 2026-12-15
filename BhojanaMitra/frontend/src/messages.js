@@ -79,6 +79,29 @@ export const loginError = (error) => LOGIN_MESSAGES.errors[error?.code] ?? LOGIN
 
 export const ACCOUNT_MESSAGES = { myRecipes: 'My recipes', signOut: 'Sign out' }
 
+export const TEMPLATE_MESSAGES = {
+  summary: '✍️ Typing a recipe? Use this layout',
+  why: 'Recipes typed like this are added straight away. Other files are read for you too; they just take a little longer.',
+  example: `Tomato Rice - quick lunchbox rice
+Serves 3. Takes about 40 minutes.
+
+Ingredients
+rice 1 cup, washed and soaked 20 minutes
+tomatoes 3, chopped
+onion 1, sliced
+green chilli 2, slit
+oil 2 tbsp
+salt to taste
+
+Method
+1. Heat oil, add mustard and cumin, let them splutter.
+2. Add onion and green chilli, fry 4 minutes till golden.
+3. Add tomatoes and salt, cook 6 minutes till mushy.
+4. Add the rice and 2 cups water, pressure cook 2 whistles.
+
+Notes: goes well with raita.`,
+}
+
 export const UPLOAD_CHOICE = {
   question: (count) => `Who should see ${count === 1 ? 'this recipe' : 'these recipes'}?`,
   private: 'Only me',
@@ -210,6 +233,14 @@ export const REVIEW_MESSAGES = {
   intro: 'New questions people asked. Approved ones are added to the shared answers for everyone.',
   pending: 'Waiting',
   approved: 'Approved',
+  aiRecipes: 'AI-written recipes',
+  photos: 'Photos to pick',
+  photosIntro: 'Shared recipes without a photo. Find one for each; it shows on cards and at the top of the recipe.',
+  nothingPhotos: 'Every shared recipe has a photo.',
+  nothingAi: 'No AI-written recipes yet.',
+  aiIntro: 'Written by AI for side dishes that weren’t in the collection. Removed ones aren’t written again.',
+  written: (date) => `written ${date}`,
+  confirmRemoveRecipe: (title) => `Remove the ${title} recipe? It won’t be written again.`,
   nothingPending: 'Nothing waiting for review.',
   nothingApproved: 'Nothing approved yet.',
   general: 'General question',
@@ -237,3 +268,99 @@ export const REVIEW_MESSAGES = {
 export const reviewError = (error) => REVIEW_MESSAGES.errors[error?.detail?.reason] ?? REVIEW_MESSAGES.fallbackError
 
 export const askError = (error) => ASK_MESSAGES.errors[error?.detail?.reason] ?? ASK_MESSAGES.fallbackError
+
+export const GOES_WITH_MESSAGES = {
+  title: 'Goes well with',
+  open: (title) => `Open the ${title} recipe`,
+  write: 'Not in the recipes yet: tap and BhojanaMitra will write it (about a minute)',
+  writing: (name) => `✨ Writing ${name}…`,
+  notYet: 'Not in the recipes yet',
+  writeFailed: 'Couldn’t write that recipe right now. Please try again later.',
+  openFailed: 'Couldn’t open that recipe. Please try again.',
+  aiWritten: '✨ AI-written recipe',
+  aiWrittenHint: 'Written by AI as a side dish suggestion. Check amounts and times as you cook.',
+}
+
+export const IMAGE_MESSAGES = {
+  find: '🔍 Find a photo',
+  change: '🔍 Change photo',
+  upload: '📷 Upload my own',
+  remove: 'Remove photo',
+  uploading: 'Uploading…',
+  searchLabel: 'Search words, e.g. the dish name',
+  search: 'Search',
+  close: 'Close',
+  searching: 'Looking for photos…',
+  saving: 'Saving…',
+  noResults: 'No photos found. Try other words, such as another name for the dish.',
+  pickHint: 'Openly licensed photos from Openverse. Pick one that shows this dish; its credit is shown with it.',
+  searchFailed: 'Couldn’t search for photos right now. Please try again in a moment.',
+  pickFailed: 'Couldn’t use that photo. Please pick another.',
+  errors: {
+    not_an_image: 'That file isn’t a picture. Use a JPG, PNG or WebP photo.',
+    too_big: 'That photo is too big (8 MB at most).',
+    not_allowed: 'Only the person who added this recipe can change its photo.',
+    photo_search_failed: 'Couldn’t get that photo right now. Please try another.',
+  },
+  failed: 'Couldn’t save the photo. Please try again.',
+}
+
+export const TIMER_MESSAGES = {
+  title: 'Kitchen timers',
+  start: (minutes) => `⏲ Start ${minutes} min timer`,
+  startShort: (minutes) => `⏲ ${minutes} min`,
+  startHint: 'Start a kitchen timer for this step',
+  running: (clock) => `⏲ ${clock} left`,
+  done: '⏰ Time’s up!',
+  notifyTitle: '⏰ Time’s up!',
+  pause: 'Pause',
+  resume: 'Resume',
+  addMinute: '+1 min',
+  stop: 'Stop timer',
+  stopAlarm: 'Stop alarm',
+  tooMany: 'That’s a lot of timers: stop one before starting another.',
+  saveFailed: 'Couldn’t save your timers. They still run on this page.',
+}
+
+export const COOK_MESSAGES = {
+  button: '👩‍🍳 Cook along',
+  buttonHint: 'Step by step, hands-free, with timers',
+  loadFailed: 'Couldn’t open this recipe. Please go back and try again.',
+  exit: '✕ Stop cooking',
+  exitHint: 'You can carry on later, from any device',
+  ready: 'Getting ready',
+  howMany: 'How many people are you cooking for?',
+  recipeServes: (n) => `The recipe is for ${n}.`,
+  servesUnknown: 'The recipe doesn’t say how many it serves, so amounts are as written.',
+  fewer: 'One fewer person',
+  more: 'One more person',
+  people: (n) => `${n} ${n === 1 ? 'person' : 'people'}`,
+  gather: 'Gather your ingredients',
+  gatherHint: 'Tick each one when it’s on the counter.',
+  gathered: (have, all) => `${have} of ${all} ready`,
+  toTaste: 'adjust to taste',
+  optional: 'optional',
+  startCooking: 'Start cooking →',
+  stepOf: (n, total) => `Step ${n} of ${total}`,
+  forThisStep: 'For this step',
+  allIngredients: 'All ingredients',
+  back: '← Back',
+  next: 'Next →',
+  finish: 'Finish ✓',
+  readAloud: '🔊 Read aloud',
+  repeat: '🔁 Repeat',
+  voice: '🎤 Voice commands',
+  voiceListening: '🎤 Listening…',
+  voiceHelp: 'Say “next”, “back”, “repeat”, “start timer” or “stop alarm”.',
+  voiceBlocked: 'The microphone is blocked. Allow it in the browser’s address bar to use voice commands.',
+  voiceUnsupported: 'Voice commands work in Chrome and Edge.',
+  voicePrivacy: 'Your browser sends what you say to its speech service to understand it.',
+  keys: 'Keyboard: ← → to move between steps.',
+  doneTitle: '🎉 Enjoy your meal!',
+  doneText: (title) => `You’ve finished cooking ${title}.`,
+  doneHome: 'Done',
+  againFromStart: 'Start again',
+  continue: (title, step) => `👩‍🍳 You were cooking ${title}${step ? ` (step ${step})` : ''}.`,
+  continueGo: 'Continue →',
+  continueDrop: 'No thanks',
+}

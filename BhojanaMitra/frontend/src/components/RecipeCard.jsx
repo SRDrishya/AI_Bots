@@ -1,4 +1,4 @@
-import { LIBRARY_LABELS } from '../messages.js'
+import { GOES_WITH_MESSAGES, LIBRARY_LABELS } from '../messages.js'
 import { DIET_LABEL } from './recipeText.js'
 
 /** The veg / non-veg flag: the usual green square (veg) or red-brown square (non-veg), with a word.
@@ -19,6 +19,12 @@ export function LibraryLabel({ recipe }) {
     : recipe.added_by_me ? LIBRARY_LABELS.sharedByMe
       : recipe.saved ? LIBRARY_LABELS.saved : LIBRARY_LABELS.shared
   return <span className={`library-label ${recipe.library} ${recipe.saved ? 'saved' : ''}`}>{text}</span>
+}
+
+/** ✨ AI-written: recipes the AI wrote for side dishes. */
+export function AiWrittenBadge({ recipe }) {
+  if (!recipe.ai_written) return null
+  return <span className="ai-badge" title={GOES_WITH_MESSAGES.aiWrittenHint}>{GOES_WITH_MESSAGES.aiWritten}</span>
 }
 
 /** Recipes are unique by library + id (the same name can be in the shared library and yours). */

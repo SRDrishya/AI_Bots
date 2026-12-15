@@ -13,8 +13,6 @@
 """
 from __future__ import annotations
 
-import json
-import threading
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
@@ -26,6 +24,7 @@ from pydantic import BaseModel, Field
 from app.models import Recipe
 from app.services import ai
 from app.services.faq import QA, recipe_text
+from app.services.jsonfile import JsonFile as _JsonFile
 from app.services.search import normalize
 
 MAX_WORDINGS = 20   # per stored question
@@ -37,27 +36,6 @@ def now() -> str:
 
 def same_question(a: str, b: str) -> bool:
     return normalize(a) == normalize(b)
-
-
-class _JsonFile:
-    """A small JSON file read and written whole, safely across threads."""
-
-    def __init__(self, path: Path, empty):
-        self.path = path
-        self._empty = empty
-        self.lock = threading.RLock()
-
-    def read(self):
-        try:
-            return json.loads(self.path.read_text(encoding="utf-8"))
-        except (FileNotFoundError, json.JSONDecodeError):
-            return self._empty()
-
-    def write(self, data) -> None:
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        temp = self.path.with_suffix(".tmp")
-        temp.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
-        temp.replace(self.path)
 
 
 # ---------- wordings learned from 👍 / 👎 ----------

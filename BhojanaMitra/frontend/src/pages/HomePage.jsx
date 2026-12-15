@@ -1,5 +1,6 @@
 import { Link } from 'react-router-dom'
 import { useChatBot } from '../components/ChatBot.jsx'
+import ContinueCooking from '../components/ContinueCooking.jsx'
 import PantryCard from '../components/PantryCard.jsx'
 import Roadmap from '../components/Roadmap.jsx'
 
@@ -15,6 +16,7 @@ export default function HomePage({ onOpenRecipe }) {
           then stay with you while you cook: step by step, with timers along the way.
         </p>
       </section>
+      <ContinueCooking />
       <PantryCard onOpenRecipe={onOpenRecipe} />
       <p className="page-link">
         Want to look through everything? <Link to="/browse">Browse all recipes →</Link>

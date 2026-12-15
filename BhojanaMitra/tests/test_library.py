@@ -105,16 +105,27 @@ def test_one_file_can_hold_several_recipes_and_ids_stay_unique(setup):
     assert ids == ["coconut-chutney", "coconut-chutney-2", "tomato-chutney"]
 
 
-def test_failed_file_waits_for_manual_retry(setup):
+def test_failed_file_is_not_retried_on_every_scan(setup):
     library, converter, folder = setup
     write(folder / "bad.txt", "FAIL")
     assert scan(library)["failed"] == 1
     scan(library)
-    assert converter.calls == ["bad.txt"]            # not retried automatically
+    assert converter.calls == ["bad.txt"]            # not retried on the next scan
     scan(library, retry_failed=True)
     assert converter.calls == ["bad.txt", "bad.txt"]  # retried on "Check folder now"
     record = library.file_records()[0]
     assert record.status == "failed" and record.error == "AI is down"
+
+
+def test_failed_file_is_retried_by_itself_after_a_while(setup):
+    # e.g. the AI's daily allowance ran out: the file is converted once it's back, without anyone acting.
+    library, converter, folder = setup
+    write(folder / "bad.txt", "FAIL")
+    scan(library)
+    record = library._records["bad.txt"]
+    record.processed_at = "2000-01-01T00:00:00+00:00"   # failed long ago
+    scan(library)
+    assert converter.calls == ["bad.txt", "bad.txt"]
 
 
 def test_unsupported_and_hidden_files(setup):
@@ -138,12 +149,13 @@ def test_files_wait_until_ai_is_set_up(tmp_path):
     key_added = False
     library = RecipeLibrary(tmp_path / "recipes", tmp_path / "data", converter=converter,
                             ai_ready=lambda: key_added)
-    write(tmp_path / "recipes" / "rice.txt", "Tomato Rice")
+    write(tmp_path / "recipes" / "card.jpg", "Tomato Rice")   # a photo needs the AI
+    write(tmp_path / "recipes" / "rice.txt", "Lemon Rice")    # text: code may read it without AI
     assert scan(library)["waiting"] == 1
-    assert library.waiting == ["rice.txt"] and converter.calls == []
+    assert library.waiting == ["card.jpg"] and converter.calls == ["rice.txt"]
     key_added = True
     assert scan(library)["new"] == 1              # picked up on its own, no manual retry needed
-    assert library.waiting == []
+    assert library.waiting == [] and converter.calls == ["rice.txt", "card.jpg"]
 
 
 def test_improved_converter_reconverts_existing_files(tmp_path):

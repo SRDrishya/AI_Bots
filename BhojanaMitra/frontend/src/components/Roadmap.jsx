@@ -5,9 +5,9 @@ const FEATURES = [
     text: 'Search by dish name, by the ingredients you have, or by an idea like "something for breakfast".' },
   { icon: '💬', title: 'Ask about a recipe', accent: 'var(--cinnamon)', status: 'Ready',
     text: 'Ask things like "what can I use instead of curd?" and get answers from your own recipes.' },
-  { icon: '👩‍🍳', title: 'Cook along', accent: 'var(--saffron)', status: 'Next up',
+  { icon: '👩‍🍳', title: 'Cook along', accent: 'var(--saffron)', status: 'Ready',
     text: 'One step at a time, so you can keep your hands on the pan, not the screen.' },
-  { icon: '⏲️', title: 'Kitchen timers', accent: 'var(--turmeric)', status: 'Later',
+  { icon: '⏲️', title: 'Kitchen timers', accent: 'var(--turmeric)', status: 'Ready',
     text: 'Timers started from the recipe steps, several at once, with a clear alert.' },
 ]
 

@@ -9,3 +9,5 @@ data/
 # Recipes uploaded by people: private folders and shared uploads stay out of git
 recipes/users/
 recipes/shared/uploads/
+# Pictures of people's private recipes
+media/users/
