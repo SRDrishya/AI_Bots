@@ -10,7 +10,8 @@ Hybrid strategy (agreed requirement):
      + small bonuses    — local (Chennai) role, posted in the last week
   2. Gemini re-scores the top N (default 25) in batches of 10, adding reasoning
      and matched/missing skills. Final = 75% Gemini + 25% local. Any Gemini
-     failure leaves the local scores in place.
+     failure leaves the local scores in place. Jobs the AI didn't see are shifted by
+     the median AI-vs-local gap of the jobs it did, so both kinds rank on one scale.
   3. AI scores are saved (storage.AIScoreCache) and reused in later searches for the
      same opening, so only jobs not scored before cost AI calls, and old jobs keep
      their AI score on a day the AI is unavailable.
@@ -48,6 +49,8 @@ GEMINI_BATCH = 10
 GEMINI_WEIGHT = 0.75
 GEMINI_CONCURRENCY = 3
 GEMINI_DESC_CHARS = 1800
+CALIBRATE_MIN = 5          # AI-scored jobs needed before unchecked jobs are put on the AI's scale
+CALIBRATE_MAX_SHIFT = 25
 
 # --------------------------------------------------------------------------- #
 # Title fit
@@ -345,6 +348,25 @@ def _apply_gemini(job: ScoredJob, g: _GeminiJobScore) -> ScoredJob:
     })
 
 
+def _calibrate(jobs: list[ScoredJob], local_scores: dict[str, int]) -> list[ScoredJob]:
+    """Put jobs the AI didn't see on the AI's scale, so they can't outrank checked jobs on
+    a generous local score alone: shift them by the median (final - local) gap of this
+    search's AI-scored jobs. Needs CALIBRATE_MIN AI-scored jobs to be a fair estimate."""
+    gaps = sorted(j.match_score - local_scores[j.id] for j in jobs if j.scoring_engine == "gemini")
+    if len(gaps) < CALIBRATE_MIN:
+        return jobs
+    mid = len(gaps) // 2
+    shift = round(gaps[mid] if len(gaps) % 2 else (gaps[mid - 1] + gaps[mid]) / 2)
+    shift = max(-CALIBRATE_MAX_SHIFT, min(CALIBRATE_MAX_SHIFT, shift))
+    if shift == 0:
+        return jobs
+    note = f" Not AI-checked: score moved {shift:+d} to match the AI's scoring in this search."
+    return [j if j.scoring_engine == "gemini" else j.model_copy(update={
+        "match_score": max(0, min(100, j.match_score + shift)),
+        "match_reasoning": (j.match_reasoning + note).strip(),
+    }) for j in jobs]
+
+
 @dataclass
 class ScoringResult:
     jobs: list[ScoredJob]
@@ -411,7 +433,8 @@ async def score_jobs(
             return ScoringResult(local, f"local (gemini failed: {errors[0]})")
         return ScoringResult(local, "local")
 
-    final = [_apply_gemini(j, ai[j.id]) if j.id in ai else j for j in local]
+    final = _calibrate([_apply_gemini(j, ai[j.id]) if j.id in ai else j for j in local],
+                       {j.id: j.match_score for j in local})
     final.sort(key=lambda j: (j.match_score, j.scoring_engine == "gemini"), reverse=True)
     engine = "gemini" if not errors else f"gemini (partial: {errors[0]})"
     return ScoringResult(final, engine)

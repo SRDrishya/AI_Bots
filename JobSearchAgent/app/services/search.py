@@ -3,7 +3,8 @@
 fetch (all sources, concurrent) -> refine (location filter + de-dup)
 -> drop jobs matching your "Not interested" rules
 -> score (local + Gemini top-N, reusing saved AI scores) -> annotate (new / tracked, hide dismissed)
--> cap to max_results -> mark seen -> save to history -> email the new jobs
+-> drop scores below min_score -> cap to max_results -> mark seen -> save to history
+-> email the new jobs
 """
 from __future__ import annotations
 
@@ -43,10 +44,13 @@ async def run_search(
     ai_cache.save()
     annotated = storage.annotate(scored.jobs)
 
-    shown = annotated.jobs[: request.max_results]
+    good = [j for j in annotated.jobs if j.match_score >= request.min_score]
+    shown = good[: request.max_results]
     storage.mark_seen(shown)
 
     excluded = dict(refined.excluded) | dict(avoided)
+    if len(good) < len(annotated.jobs):
+        excluded["below_min_score"] = len(annotated.jobs) - len(good)
     if annotated.hidden_count:
         excluded["dismissed"] = annotated.hidden_count
 

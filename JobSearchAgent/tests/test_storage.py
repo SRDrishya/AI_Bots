@@ -221,6 +221,29 @@ async def test_run_search_drops_not_interested_before_scoring(store, monkeypatch
     assert resp.excluded == {"avoided_skill": 1, "avoided_company": 1}
 
 
+async def test_run_search_leaves_out_weak_matches(store, monkeypatch):
+    raw = [JobListing(id=f"jsearch:{i}", title="Data Engineer", company=c, location="Chennai", url=f"u{i}",
+                      source="jsearch") for i, c in enumerate("ABCD")]
+
+    async def fake_fetch_all(request, ctx=None):
+        return raw, [SourceStatus(source="jsearch", status="ok", count=4)]
+
+    async def fake_score(jobs, profile, key, model, cache=None):
+        return ScoringResult([ScoredJob(**j.model_dump(), match_score=s) for j, s in zip(jobs, [85, 60, 59, 30])],
+                             "local")
+
+    monkeypatch.setattr(search_mod, "fetch_all", fake_fetch_all)
+    monkeypatch.setattr(search_mod, "score_jobs", fake_score)
+    profile = ResumeProfile(search_queries=["Data Engineer"])
+
+    resp = await search_mod.run_search(SearchRequest(profile=profile), storage=store)   # default min 60
+    assert [j.company for j in resp.jobs] == ["A", "B"]
+    assert resp.excluded == {"below_min_score": 2}
+
+    everything = await search_mod.run_search(SearchRequest(profile=profile, min_score=0), storage=store)
+    assert everything.total_returned == 4 and "below_min_score" not in everything.excluded
+
+
 async def test_run_search_requires_terms(store):
     with pytest.raises(ValueError):
         await search_mod.run_search(SearchRequest(profile=ResumeProfile()), storage=store)

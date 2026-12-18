@@ -190,6 +190,7 @@ class SearchRequest(BaseModel):
     location: str = "Chennai"
     remote_only: bool = False
     max_results: int = Field(default=50, ge=5, le=200)
+    min_score: int = Field(default=60, ge=0, le=100)  # weaker matches are left out
     # Key-based sources (adzuna, jsearch, serpapi, google_careers) report "skipped" when no key is set.
     sources: list[str] = Field(
         default_factory=lambda: [
@@ -214,6 +215,7 @@ class SearchOptions(BaseModel):
     location: str = "Chennai"
     remote_only: bool = False
     max_results: int = Field(default=50, ge=5, le=200)
+    min_score: int = Field(default=60, ge=0, le=100)  # weaker matches are left out
     custom_query: str = ""
     sources: list[str] | None = None  # None = all default sources
 
