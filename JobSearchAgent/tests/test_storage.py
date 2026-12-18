@@ -174,7 +174,7 @@ async def test_run_search_pipeline(store, monkeypatch):
 
     seen_profiles = []
 
-    async def fake_score(jobs, profile, key, model):
+    async def fake_score(jobs, profile, key, model, cache=None):
         seen_profiles.append((key, model))
         scored = [ScoredJob(**j.model_dump(), match_score=90 - i) for i, j in enumerate(jobs)]
         return ScoringResult(scored, "local")
@@ -196,6 +196,52 @@ async def test_run_search_pipeline(store, monkeypatch):
     assert again.new_count == 0
     assert again.total_returned == 5
     assert store.list_searches()[0].trigger == "scheduled"
+
+
+async def test_run_search_drops_not_interested_before_scoring(store, monkeypatch):
+    raw = [JobListing(id=f"jsearch:{i}", title=t, company=c, location="Chennai", url=f"u{i}", source="jsearch")
+           for i, (t, c) in enumerate([("Java Developer", "A"), (".NET Developer", "Skip Me Ltd"),
+                                       (".NET Developer", "B")])]
+
+    async def fake_fetch_all(request, ctx=None):
+        return raw, [SourceStatus(source="jsearch", status="ok", count=3)]
+
+    scored_titles = []
+
+    async def fake_score(jobs, profile, key, model, cache=None):
+        scored_titles.extend(j.company for j in jobs)
+        return ScoringResult([ScoredJob(**j.model_dump(), match_score=80) for j in jobs], "local")
+
+    monkeypatch.setattr(search_mod, "fetch_all", fake_fetch_all)
+    monkeypatch.setattr(search_mod, "score_jobs", fake_score)
+    profile = ResumeProfile(search_queries=[".NET Developer"], skills=["C#", ".NET"],
+                            avoid_skills=["Java"], avoid_companies=["Skip Me"])
+    resp = await search_mod.run_search(SearchRequest(profile=profile), storage=store)
+    assert scored_titles == ["B"]
+    assert resp.excluded == {"avoided_skill": 1, "avoided_company": 1}
+
+
+async def test_run_search_leaves_out_weak_matches(store, monkeypatch):
+    raw = [JobListing(id=f"jsearch:{i}", title="Data Engineer", company=c, location="Chennai", url=f"u{i}",
+                      source="jsearch") for i, c in enumerate("ABCD")]
+
+    async def fake_fetch_all(request, ctx=None):
+        return raw, [SourceStatus(source="jsearch", status="ok", count=4)]
+
+    async def fake_score(jobs, profile, key, model, cache=None):
+        return ScoringResult([ScoredJob(**j.model_dump(), match_score=s) for j, s in zip(jobs, [85, 60, 59, 30])],
+                             "local")
+
+    monkeypatch.setattr(search_mod, "fetch_all", fake_fetch_all)
+    monkeypatch.setattr(search_mod, "score_jobs", fake_score)
+    profile = ResumeProfile(search_queries=["Data Engineer"])
+
+    resp = await search_mod.run_search(SearchRequest(profile=profile), storage=store)   # default min 60
+    assert [j.company for j in resp.jobs] == ["A", "B"]
+    assert resp.excluded == {"below_min_score": 2}
+
+    everything = await search_mod.run_search(SearchRequest(profile=profile, min_score=0), storage=store)
+    assert everything.total_returned == 4 and "below_min_score" not in everything.excluded
 
 
 async def test_run_search_requires_terms(store):

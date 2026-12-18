@@ -10,24 +10,31 @@ Hybrid strategy (agreed requirement):
      + small bonuses    — local (Chennai) role, posted in the last week
   2. Gemini re-scores the top N (default 25) in batches of 10, adding reasoning
      and matched/missing skills. Final = 75% Gemini + 25% local. Any Gemini
-     failure leaves the local scores in place.
+     failure leaves the local scores in place. Jobs the AI didn't see are shifted by
+     the median AI-vs-local gap of the jobs it did, so both kinds rank on one scale.
+  3. AI scores are saved (storage.AIScoreCache) and reused in later searches for the
+     same opening, so only jobs not scored before cost AI calls, and old jobs keep
+     their AI score on a day the AI is unavailable.
 """
 from __future__ import annotations
 
 import asyncio
+import hashlib
+import json
 import logging
 import math
 import re
 from collections import Counter
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
+from typing import Protocol
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ValidationError
 
 from app.models import JobListing, ResumeProfile, ScoredJob, years_required
 from app.services.ai import ai_available, generate_json
 from app.services.gemini import GeminiError
-from app.services.skills import extract_skills, normalize_skill
+from app.services.skills import COMMON_SKILLS, extract_skills, normalize_skill, title_skills
 from app.sources.base import _GENERIC, _words, clean_query  # shared title tokenisation
 
 log = logging.getLogger(__name__)
@@ -35,7 +42,6 @@ log = logging.getLogger(__name__)
 W_TITLE, W_SKILLS, W_TEXT = 0.40, 0.35, 0.25
 LOCAL_BONUS, RECENT_BONUS = 3, 2
 # Skills nearly every web job lists: they count for less, so "HTML, CSS, Git" can't make a Java job a match.
-_COMMON_SKILLS = {"html", "css", "git", "rest apis", "agile", "scrum", "jira", "excel", "linux", "json"}
 COMMON_WEIGHT = 0.4
 STACK_NONE, STACK_PARTIAL = 0.6, 0.85  # title's technologies: none of them yours / only some
 GEMINI_TOP_N = 25
@@ -43,6 +49,8 @@ GEMINI_BATCH = 10
 GEMINI_WEIGHT = 0.75
 GEMINI_CONCURRENCY = 3
 GEMINI_DESC_CHARS = 1800
+CALIBRATE_MIN = 5          # AI-scored jobs needed before unchecked jobs are put on the AI's scale
+CALIBRATE_MAX_SHIFT = 25
 
 # --------------------------------------------------------------------------- #
 # Title fit
@@ -184,7 +192,7 @@ def skill_fit(job_skills: list[str], have: set[str]) -> float:
     """Weighted share of the job's skills you have; common skills count for less."""
     if not job_skills:
         return 0.5  # no detectable skills (very short description) -> neutral
-    weights = {s: COMMON_WEIGHT if s.lower() in _COMMON_SKILLS else 1.0 for s in job_skills}
+    weights = {s: COMMON_WEIGHT if s.lower() in COMMON_SKILLS else 1.0 for s in job_skills}
     core_first = sorted(job_skills, key=lambda s: -weights[s])[:8]  # the 8 that matter most
     total = sum(weights[s] for s in core_first)
     got = sum(w for s, w in weights.items() if s.lower() in have)
@@ -193,7 +201,7 @@ def skill_fit(job_skills: list[str], have: set[str]) -> float:
 
 def stack_fit(title: str, have: set[str]) -> tuple[float, str]:
     """Penalty when the title names technologies you don't have, e.g. 'Java Full Stack Developer'."""
-    named = [s for s in extract_skills(title) if s.lower() not in _COMMON_SKILLS]
+    named = title_skills(title)
     if not named:
         return 1.0, ""
     lacking = [s for s in named if s.lower() not in have]
@@ -303,17 +311,27 @@ def _job_block(key: str, job: ScoredJob) -> str:
             f"Description: {desc}")
 
 
+def _candidate(profile: ResumeProfile) -> dict[str, str]:
+    """The profile fields the AI sees; also what the saved-score fingerprint is built from."""
+    return {
+        "roles": ", ".join(profile.target_roles) or "not specified",
+        "seniority": profile.seniority or "unknown",
+        "years": f"{profile.years_of_experience:g}" if profile.years_of_experience is not None else "unknown",
+        "skills": ", ".join(profile.skills[:30]) or "not specified",
+        "summary": profile.summary[:600] or "n/a",
+        "locations": ", ".join(profile.preferred_locations) or "Chennai, Remote",
+    }
+
+
+def score_fingerprint(profile: ResumeProfile) -> str:
+    """Changes whenever the profile or the scoring prompt changes, so saved AI scores stay fair."""
+    return hashlib.sha1(json.dumps([_RANK_PROMPT, _candidate(profile), GEMINI_DESC_CHARS],
+                                   sort_keys=True).encode()).hexdigest()[:16]
+
+
 async def _rank_batch(batch: list[ScoredJob], profile: ResumeProfile, api_key: str, model: str) -> dict[str, _GeminiJobScore]:
     keys = {f"j{i + 1}": job for i, job in enumerate(batch)}
-    prompt = _RANK_PROMPT.format(
-        roles=", ".join(profile.target_roles) or "not specified",
-        seniority=profile.seniority or "unknown",
-        years=f"{profile.years_of_experience:g}" if profile.years_of_experience is not None else "unknown",
-        skills=", ".join(profile.skills[:30]) or "not specified",
-        summary=profile.summary[:600] or "n/a",
-        locations=", ".join(profile.preferred_locations) or "Chennai, Remote",
-        jobs="\n".join(_job_block(k, j) for k, j in keys.items()),
-    )
+    prompt = _RANK_PROMPT.format(**_candidate(profile), jobs="\n".join(_job_block(k, j) for k, j in keys.items()))
     result = await generate_json(api_key=api_key, model=model, prompt=prompt, schema=_GeminiBatch, temperature=0.1,
                                  fast=True)
     return {keys[r.id].id: r for r in result.results if r.id in keys}
@@ -330,10 +348,43 @@ def _apply_gemini(job: ScoredJob, g: _GeminiJobScore) -> ScoredJob:
     })
 
 
+def _calibrate(jobs: list[ScoredJob], local_scores: dict[str, int]) -> list[ScoredJob]:
+    """Put jobs the AI didn't see on the AI's scale, so they can't outrank checked jobs on
+    a generous local score alone: shift them by the median (final - local) gap of this
+    search's AI-scored jobs. Needs CALIBRATE_MIN AI-scored jobs to be a fair estimate."""
+    gaps = sorted(j.match_score - local_scores[j.id] for j in jobs if j.scoring_engine == "gemini")
+    if len(gaps) < CALIBRATE_MIN:
+        return jobs
+    mid = len(gaps) // 2
+    shift = round(gaps[mid] if len(gaps) % 2 else (gaps[mid - 1] + gaps[mid]) / 2)
+    shift = max(-CALIBRATE_MAX_SHIFT, min(CALIBRATE_MAX_SHIFT, shift))
+    if shift == 0:
+        return jobs
+    note = f" Not AI-checked: score moved {shift:+d} to match the AI's scoring in this search."
+    return [j if j.scoring_engine == "gemini" else j.model_copy(update={
+        "match_score": max(0, min(100, j.match_score + shift)),
+        "match_reasoning": (j.match_reasoning + note).strip(),
+    }) for j in jobs]
+
+
 @dataclass
 class ScoringResult:
     jobs: list[ScoredJob]
     engine: str  # "local" | "gemini" | "local (gemini failed: ...)" | "gemini (partial: ...)"
+
+
+class ScoreCache(Protocol):
+    """AI scores kept between searches (storage.AIScoreCache)."""
+    def get(self, job: ScoredJob) -> dict | None: ...
+    def put(self, job: ScoredJob, score: dict) -> None: ...
+
+
+def _from_cache(entry: dict, job: ScoredJob) -> _GeminiJobScore | None:
+    try:
+        return _GeminiJobScore(id=job.id, **{k: entry[k] for k in ("score", "matched_skills", "missing_skills",
+                                                                     "reasoning") if k in entry})
+    except (ValidationError, TypeError):
+        return None
 
 
 async def score_jobs(
@@ -342,33 +393,48 @@ async def score_jobs(
     gemini_api_key: str = "",
     gemini_model: str = "",
     top_n: int = GEMINI_TOP_N,
+    cache: ScoreCache | None = None,
 ) -> ScoringResult:
+    """Local score for every job; AI score for any job scored before (from cache, free) and
+    for the best top_n of the rest (new AI calls, saved to the cache)."""
     local = score_local(jobs, profile)
-    if not ai_available(gemini_api_key) or not local or top_n <= 0:
-        return ScoringResult(local, "local")
-
-    head = local[:top_n]
-    batches = [head[i:i + GEMINI_BATCH] for i in range(0, len(head), GEMINI_BATCH)]
-    semaphore = asyncio.Semaphore(GEMINI_CONCURRENCY)
-
-    async def run(batch: list[ScoredJob]):
-        async with semaphore:
-            return await _rank_batch(batch, profile, gemini_api_key, gemini_model)
-
-    outcomes = await asyncio.gather(*(run(b) for b in batches), return_exceptions=True)
     ai: dict[str, _GeminiJobScore] = {}
+    if cache is not None:
+        for job in local:
+            if (entry := cache.get(job)) and (hit := _from_cache(entry, job)):
+                ai[job.id] = hit
+    reused = len(ai)
+
     errors: list[str] = []
-    for outcome in outcomes:
-        if isinstance(outcome, BaseException):
-            log.warning("Gemini scoring batch failed: %s", outcome)
-            errors.append(str(outcome) if isinstance(outcome, GeminiError) else type(outcome).__name__)
-        else:
+    todo = [j for j in local[:top_n] if j.id not in ai] if top_n > 0 else []
+    if todo and ai_available(gemini_api_key):
+        batches = [todo[i:i + GEMINI_BATCH] for i in range(0, len(todo), GEMINI_BATCH)]
+        semaphore = asyncio.Semaphore(GEMINI_CONCURRENCY)
+
+        async def run(batch: list[ScoredJob]):
+            async with semaphore:
+                return await _rank_batch(batch, profile, gemini_api_key, gemini_model)
+
+        outcomes = await asyncio.gather(*(run(b) for b in batches), return_exceptions=True)
+        by_id = {j.id: j for j in todo}
+        for outcome in outcomes:
+            if isinstance(outcome, BaseException):
+                log.warning("Gemini scoring batch failed: %s", outcome)
+                errors.append(str(outcome) if isinstance(outcome, GeminiError) else type(outcome).__name__)
+                continue
             ai.update(outcome)
+            if cache is not None:
+                for job_id, g in outcome.items():
+                    cache.put(by_id[job_id], g.model_dump(exclude={"id"}))
+    log.info("AI scores: %d reused from earlier searches, %d new", reused, len(ai) - reused)
 
     if not ai:
-        return ScoringResult(local, f"local (gemini failed: {errors[0] if errors else 'no results'})")
+        if errors:
+            return ScoringResult(local, f"local (gemini failed: {errors[0]})")
+        return ScoringResult(local, "local")
 
-    final = [_apply_gemini(j, ai[j.id]) if j.id in ai else j for j in local]
+    final = _calibrate([_apply_gemini(j, ai[j.id]) if j.id in ai else j for j in local],
+                       {j.id: j.match_score for j in local})
     final.sort(key=lambda j: (j.match_score, j.scoring_engine == "gemini"), reverse=True)
     engine = "gemini" if not errors else f"gemini (partial: {errors[0]})"
     return ScoringResult(final, engine)

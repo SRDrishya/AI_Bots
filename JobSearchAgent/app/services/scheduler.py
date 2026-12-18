@@ -38,6 +38,7 @@ class ScheduleSettings(BaseModel):
     location: str = "Chennai"
     remote_only: bool = False
     max_results: int = Field(default=50, ge=5, le=200)
+    min_score: int = Field(default=60, ge=0, le=100)  # weaker matches are left out
 
     @field_validator("run_time")
     @classmethod
@@ -161,7 +162,8 @@ class SearchScheduler:
             state = ScheduleState(last_attempt_at=self._clock().isoformat(timespec="seconds"))
             self._save(state=state)  # record the attempt first: a crash mustn't cause a retry storm
             request = SearchRequest(profile=profile, location=settings.location,
-                                    remote_only=settings.remote_only, max_results=settings.max_results)
+                                    remote_only=settings.remote_only, max_results=settings.max_results,
+                                    min_score=settings.min_score)
             try:
                 response = await self._run(request, storage=self.storage, trigger="scheduled")
             except Exception as exc:

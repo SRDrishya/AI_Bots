@@ -3,6 +3,7 @@
 Layout (under DATA_DIR, default ./data):
     profile.json            current ResumeProfile
     seen.json               {job_key: {"first_seen", "last_seen"}}  -> "new" badges
+    ai_scores.json          {"fingerprint", "scores": {job_key: AI score}} -> no re-scoring next day
     tracker.json            {job_key: TrackedJob}
     searches/index.json     [SearchSummary, ...] newest first
     searches/<id>.json      StoredSearch (full results)
@@ -50,7 +51,9 @@ log = logging.getLogger(__name__)
 
 MAX_SEARCHES = 20
 SEEN_RETENTION_DAYS = 90
+AI_SCORE_DAYS = 30
 HIDDEN_STATUSES = {"dismissed"}
+AI_SCORES_DOC = "ai_scores.json"
 
 
 def now_iso() -> str:
@@ -62,6 +65,36 @@ def job_key(job: ScoredJob) -> str:
     company = normalize_company(job.company)
     title = normalize_title(job.title, company=company)
     return hashlib.sha1(f"{company}|{title}".encode()).hexdigest()[:16]
+
+
+class AIScoreCache:
+    """AI scores from earlier searches, so the same opening is never sent to the AI twice.
+
+    Valid only for one fingerprint (your profile + the scoring prompt): change either
+    and every saved score is dropped. Each score also expires after AI_SCORE_DAYS.
+    """
+
+    def __init__(self, storage: "Storage", fingerprint: str, now: datetime | None = None):
+        self._storage = storage
+        self._fingerprint = fingerprint
+        self._now = now or datetime.now(timezone.utc)
+        doc = storage.load_doc(AI_SCORES_DOC, {})
+        cutoff = (self._now - timedelta(days=AI_SCORE_DAYS)).isoformat(timespec="seconds")
+        scores = doc.get("scores", {}) if doc.get("fingerprint") == fingerprint else {}
+        self._scores: dict[str, dict] = {k: v for k, v in scores.items() if v.get("at", "") >= cutoff}
+        self._dirty = len(self._scores) != len(doc.get("scores", {}))
+
+    def get(self, job) -> dict | None:
+        return self._scores.get(job_key(job))
+
+    def put(self, job, score: dict) -> None:
+        self._scores[job_key(job)] = {**score, "at": self._now.isoformat(timespec="seconds")}
+        self._dirty = True
+
+    def save(self) -> None:
+        if self._dirty:
+            self._storage.save_doc(AI_SCORES_DOC, {"fingerprint": self._fingerprint, "scores": self._scores})
+            self._dirty = False
 
 
 @dataclass
@@ -113,6 +146,9 @@ class Storage:
 
     def save_doc(self, name: str, data: Any) -> None:
         self._write(name, data)
+
+    def ai_score_cache(self, fingerprint: str, now: datetime | None = None) -> AIScoreCache:
+        return AIScoreCache(self, fingerprint, now)
 
     # ------------------------------------------------------------------ companies to watch
     def load_companies(self) -> list[ATSBoardConfig]:

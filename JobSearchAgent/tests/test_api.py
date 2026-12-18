@@ -85,6 +85,31 @@ def test_resume_upload_and_profile_edit(client):
     assert client.get("/api/status").json()["has_profile"] is True
 
 
+def test_not_interested_rules_survive_reanalysis(client):
+    assert client.post("/api/profile/avoid", json={"add_skills": ["Java"]}).status_code == 404
+    client.post("/api/resume", files={"file": ("cv.txt", SAMPLE.encode(), "text/plain")})
+
+    p = client.post("/api/profile/avoid", json={"add_skills": ["java"], "add_companies": ["RELX"]}).json()
+    assert p["avoid_skills"] == ["Java"] and p["avoid_companies"] == ["RELX"]
+    assert client.get("/api/profile").json()["avoid_skills"] == ["Java"]
+
+    again = client.post("/api/resume/reanalyze").json()["profile"]
+    assert again["avoid_skills"] == ["Java"] and again["avoid_companies"] == ["RELX"]
+
+    p = client.post("/api/profile/avoid", json={"remove_companies": ["relx"]}).json()
+    assert p["avoid_companies"] == [] and p["avoid_skills"] == ["Java"]
+
+
+def test_profile_editor_sets_rules_directly(client):
+    client.post("/api/resume", files={"file": ("cv.txt", SAMPLE.encode(), "text/plain")})
+    profile = client.get("/api/profile").json()
+    profile |= {"avoid_skills": ["java", "Java", " Angular "], "avoid_companies": ["RELX", "RELX Ltd", ""]}
+    saved = client.put("/api/profile", json=profile).json()
+    assert saved["avoid_skills"] == ["Java", "Angular"]   # case / spacing duplicates merged
+    assert saved["avoid_companies"] == ["RELX"]           # suffix-only difference is a duplicate
+    assert client.get("/api/profile").json()["avoid_skills"] == ["Java", "Angular"]
+
+
 def test_bad_resume_is_400(client):
     r = client.post("/api/resume", files={"file": ("cv.png", b"x" * 100, "image/png")})
     assert r.status_code == 400 and "Unsupported" in r.json()["detail"]

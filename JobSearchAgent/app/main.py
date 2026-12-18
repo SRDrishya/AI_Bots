@@ -18,6 +18,7 @@ from app.config import BASE_DIR, MAX_RESUME_BYTES, get_env_settings
 from app.models import (
     ApplicationKit,
     ApplicationKitRequest,
+    AvoidUpdate,
     ATSBoardConfig,
     CompanyCheckRequest,
     CompanyCheckResult,
@@ -49,6 +50,7 @@ from app.services.company import InsightCache, generate_insight, quick_links
 from app.services.email_jobs import EmailIntegrationError, EmailJobService
 from app.services.ai import NO_KEY_HINT, ai_available, describe as describe_ai
 from app.services.gemini import GeminiError
+from app.services.preferences import update_rules
 from app.services.resume import ResumeParseError, analyze_text, extract_text
 from app.services.scheduler import ScheduleStatus, SearchScheduler
 from app.services.search import run_search
@@ -215,7 +217,7 @@ def create_app(storage: Storage | None = None, start_scheduler: bool = True) -> 
             return ResumeUploadResult(profile=saved_profile, file=saved_info, reused=True)
 
         keys = resolve_keys(None)
-        profile = await analyze_text(text, keys.gemini_api_key, keys.gemini_model)
+        profile = _keep_rules(await analyze_text(text, keys.gemini_api_key, keys.gemini_model))
         store.save_profile(profile)
         store.save_resume_text(text)
         info = store.save_resume_file(file.filename or "resume", data)
@@ -228,9 +230,16 @@ def create_app(storage: Storage | None = None, start_scheduler: bool = True) -> 
         if not text:
             raise HTTPException(status_code=404, detail="No saved resume — upload one first")
         keys = resolve_keys(None)
-        profile = await analyze_text(text, keys.gemini_api_key, keys.gemini_model)
+        profile = _keep_rules(await analyze_text(text, keys.gemini_api_key, keys.gemini_model))
         store.save_profile(profile)
         return ResumeUploadResult(profile=profile, file=store.resume_file_info())
+
+    def _keep_rules(profile: ResumeProfile) -> ResumeProfile:
+        """A new resume analysis keeps the "Not interested" rules of the saved profile."""
+        old = store.load_profile()
+        if old is None:
+            return profile
+        return profile.model_copy(update={"avoid_skills": old.avoid_skills, "avoid_companies": old.avoid_companies})
 
     @app.get("/api/resume", response_model=ResumeFileInfo)
     def resume_info() -> ResumeFileInfo:
@@ -255,6 +264,18 @@ def create_app(storage: Storage | None = None, start_scheduler: bool = True) -> 
 
     @app.put("/api/profile", response_model=ResumeProfile)
     def put_profile(profile: ResumeProfile) -> ResumeProfile:
+        # Typed-in "Not interested" lists get the same clean-up as rules added from a dismissal.
+        profile = update_rules(profile.model_copy(update={"avoid_skills": [], "avoid_companies": []}),
+                               profile.avoid_skills, profile.avoid_companies, [], [])
+        store.save_profile(profile)
+        return profile
+
+    @app.post("/api/profile/avoid", response_model=ResumeProfile)
+    def update_avoid(body: AvoidUpdate) -> ResumeProfile:
+        profile = store.load_profile()
+        if profile is None:
+            raise HTTPException(status_code=404, detail="No resume uploaded yet")
+        profile = update_rules(profile, body.add_skills, body.add_companies, body.remove_skills, body.remove_companies)
         store.save_profile(profile)
         return profile
 

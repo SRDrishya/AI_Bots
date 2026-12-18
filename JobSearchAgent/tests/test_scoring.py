@@ -4,14 +4,17 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from app.models import JobListing, ResumeProfile
+from app.models import JobListing, ResumeProfile, ScoredJob
 from app.services import scoring
 from app.services.gemini import GeminiError
+from app.services.storage import Storage
 from app.services.scoring import (
+    _calibrate,
     _GeminiBatch,
     _GeminiJobScore,
     job_level,
     level_fit,
+    score_fingerprint,
     score_jobs,
     score_local,
     tfidf_similarities,
@@ -151,10 +154,34 @@ async def test_gemini_rescores_top_n_only(monkeypatch):
     sample = ai[0]
     assert sample.matched_skills == ["Spark"] and sample.missing_skills == ["dbt"]
     assert sample.match_reasoning.startswith("AI j")
-    local_score = next(j for j in score_local(jobs, PROFILE) if j.id == sample.id).match_score
-    assert sample.match_score == round(0.75 * 40 + 0.25 * local_score)
-    # The 2 jobs Gemini didn't see keep their (now higher) local score and rank first.
-    assert [j.scoring_engine for j in result.jobs[:2]] == ["local", "local"]
+    local = {j.id: j.match_score for j in score_local(jobs, PROFILE)}
+    assert sample.match_score == round(0.75 * 40 + 0.25 * local[sample.id])
+    # The 2 jobs the AI didn't see are moved onto the AI's (much lower) scale, by at most 25.
+    unchecked = [j for j in result.jobs if j.scoring_engine == "local"]
+    assert len(unchecked) == 2
+    for j in unchecked:
+        assert j.match_score == local[j.id] - 25 and "Not AI-checked" in j.match_reasoning
+
+
+def _scored(score, engine="gemini"):
+    return ScoredJob(**job("Data Engineer").model_dump(), match_score=score, scoring_engine=engine)
+
+
+def test_calibrate_shifts_unchecked_jobs_by_median_gap():
+    checked = [_scored(s) for s in (50, 55, 60, 65, 90)]
+    gaps = [-20, -15, -10, -5, +10]                       # final - local: median -10
+    local = {j.id: j.match_score - g for j, g in zip(checked, gaps)}
+    unchecked = _scored(78, "local")
+    local[unchecked.id] = 78
+    out = _calibrate([*checked, unchecked], local)
+    assert [j.match_score for j in out[:5]] == [50, 55, 60, 65, 90]   # AI-scored jobs untouched
+    assert out[5].match_score == 68 and "moved -10" in out[5].match_reasoning
+
+
+def test_calibrate_needs_enough_ai_scores():
+    few = [_scored(50) for _ in range(4)] + [_scored(78, "local")]
+    local = {j.id: 80 for j in few}
+    assert _calibrate(few, local)[-1].match_score == 78
 
 
 async def test_gemini_total_failure_falls_back(monkeypatch):
@@ -183,6 +210,78 @@ async def test_gemini_partial_failure(monkeypatch):
     result = await score_jobs(jobs, PROFILE, gemini_api_key="k", gemini_model="m", top_n=15)
     assert result.engine == "gemini (partial: Gemini timed out)"
     assert sum(j.scoring_engine == "gemini" for j in result.jobs) == 10
+
+
+# ------------------------------------------------------------------ saved AI scores
+def _fake_ai(calls: list, score: int = 40):
+    async def fake(*, prompt, **_):
+        ids = [line.split("id: ")[1] for line in prompt.splitlines() if line.startswith("--- id: ")]
+        calls.extend(ids)
+        return _GeminiBatch(results=[_GeminiJobScore(id=i, score=score, reasoning=f"AI {i}") for i in ids])
+    return fake
+
+
+async def test_saved_ai_scores_are_reused_next_search(monkeypatch, tmp_path):
+    store = Storage(tmp_path / "data")
+    calls: list = []
+    monkeypatch.setattr(scoring, "generate_json", _fake_ai(calls))
+    fp = score_fingerprint(PROFILE)
+
+    first = [job(f"Data Engineer {i}", "Python Spark") for i in range(5)]
+    cache = store.ai_score_cache(fp)
+    await score_jobs(first, PROFILE, gemini_api_key="k", gemini_model="m", cache=cache)
+    cache.save()
+    assert len(calls) == 5
+
+    # Next day: the same 5 openings (new ids, as a new fetch gives) plus 2 new ones.
+    calls.clear()
+    second = [job(f"Data Engineer {i}", "Python Spark") for i in range(7)]
+    cache = store.ai_score_cache(fp)
+    result = await score_jobs(second, PROFILE, gemini_api_key="k", gemini_model="m", cache=cache)
+    assert len(calls) == 2                                   # only the new openings went to the AI
+    assert all(j.scoring_engine == "gemini" for j in result.jobs)
+    assert result.engine == "gemini"
+
+
+async def test_saved_scores_survive_ai_outage(monkeypatch, tmp_path):
+    store = Storage(tmp_path / "data")
+    monkeypatch.setattr(scoring, "generate_json", _fake_ai([], score=90))
+    fp = score_fingerprint(PROFILE)
+    cache = store.ai_score_cache(fp)
+    await score_jobs([job("Data Engineer", "Python")], PROFILE, gemini_api_key="k", gemini_model="m", cache=cache)
+    cache.save()
+
+    async def boom(**_):
+        raise GeminiError("Gemini quota / rate limit reached")
+    monkeypatch.setattr(scoring, "generate_json", boom)
+    result = await score_jobs([job("Data Engineer", "Python"), job("Analytics Engineer", "SQL")], PROFILE,
+                              gemini_api_key="k", gemini_model="m", cache=store.ai_score_cache(fp))
+    assert result.engine == "gemini (partial: Gemini quota / rate limit reached)"
+    assert {j.title: j.scoring_engine for j in result.jobs} == {"Data Engineer": "gemini",
+                                                               "Analytics Engineer": "local"}
+    # Saved scores still apply with no AI key at all.
+    offline = await score_jobs([job("Data Engineer", "Python")], PROFILE, cache=store.ai_score_cache(fp))
+    assert offline.jobs[0].scoring_engine == "gemini" and offline.engine == "gemini"
+
+
+async def test_saved_scores_dropped_when_profile_changes_or_old(monkeypatch, tmp_path):
+    store = Storage(tmp_path / "data")
+    monkeypatch.setattr(scoring, "generate_json", _fake_ai([]))
+    fp = score_fingerprint(PROFILE)
+    cache = store.ai_score_cache(fp)
+    await score_jobs([job("Data Engineer", "Python")], PROFILE, gemini_api_key="k", gemini_model="m", cache=cache)
+    cache.save()
+    probe = job("Data Engineer", "Python")
+    assert store.ai_score_cache(fp).get(probe) is not None
+
+    changed = PROFILE.model_copy(update={"skills": [*PROFILE.skills, "dbt"]})
+    assert score_fingerprint(changed) != fp
+    assert store.ai_score_cache(score_fingerprint(changed)).get(probe) is None
+    # Avoid rules aren't shown to the AI, so changing them keeps the saved scores.
+    assert score_fingerprint(PROFILE.model_copy(update={"avoid_skills": ["Java"]})) == fp
+
+    later = datetime.now(timezone.utc) + timedelta(days=31)
+    assert store.ai_score_cache(fp, now=later).get(probe) is None
 
 
 def test_scored_job_exposes_years_required():
