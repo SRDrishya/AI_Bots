@@ -4,6 +4,8 @@ import re
 from typing import Literal
 from pydantic import BaseModel, Field, computed_field
 
+from app.services.skills import title_skills
+
 _YEARS_REQUIRED = re.compile(
     r"(?<![\d.])(\d{1,2})\s*\+?(?:\s*(?:-|–|to)\s*\d{1,2})?\s*\+?\s*(?:years?|yrs?)\b",
     re.I,
@@ -28,6 +30,18 @@ class ResumeProfile(BaseModel):
     search_queries: list[str] = Field(default_factory=list)
     raw_text_preview: str = ""
     analysis_engine: str = "local"
+    # Rules from "Not interested": searches drop jobs whose title names only these
+    # technologies, and jobs from these companies.
+    avoid_skills: list[str] = Field(default_factory=list)
+    avoid_companies: list[str] = Field(default_factory=list)
+
+
+class AvoidUpdate(BaseModel):
+    """Add / remove "Not interested" rules."""
+    add_skills: list[str] = Field(default_factory=list)
+    add_companies: list[str] = Field(default_factory=list)
+    remove_skills: list[str] = Field(default_factory=list)
+    remove_companies: list[str] = Field(default_factory=list)
 
 
 class ResumeFileInfo(BaseModel):
@@ -118,6 +132,11 @@ class ScoredJob(JobListing):
     @property
     def years_required(self) -> int | None:
         return years_required(self.description)
+
+    @computed_field  # offered as "not my stack" choices when dismissing
+    @property
+    def title_skills(self) -> list[str]:
+        return title_skills(self.title)
 
 
 class StatusChange(BaseModel):

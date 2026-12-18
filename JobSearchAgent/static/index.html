@@ -36,6 +36,8 @@
   .chip.good { background: var(--good-soft); color: var(--good); border-color: transparent; }
   .chip.warn { background: var(--warn-soft); color: var(--warn); border-color: transparent; }
   .chip.bad { background: var(--bad-soft); color: var(--bad); border-color: transparent; }
+  .chip-x { border: 0; background: none; color: inherit; cursor: pointer; padding: 0 0 0 2px; font-size: 11px; line-height: 1; }
+  .check-line { display: flex; align-items: center; gap: 6px; margin: 6px 0; }
   .chip.accent { background: var(--accent-soft); color: var(--accent); border-color: transparent; }
   main { max-width: 1180px; margin: 0 auto; padding: 20px; }
   .panel { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); padding: 16px; margin-bottom: 16px; }
@@ -312,6 +314,24 @@
   <div class="dlg-body kit" id="kit-body"></div>
 </dialog>
 
+<dialog id="nx-dialog">
+  <div class="dlg-head">
+    <div style="flex:1;min-width:0">
+      <div style="font-weight:600">Not interested</div>
+      <div class="small muted" id="nx-sub"></div>
+    </div>
+    <button class="btn sm" id="nx-close" aria-label="Close">✕</button>
+  </div>
+  <div class="dlg-body">
+    <p class="small muted" style="margin-top:0">This job will be hidden. Hide similar jobs in every future search too?</p>
+    <div id="nx-options"></div>
+    <div class="row" style="margin-top:12px">
+      <button class="btn primary" id="nx-ok">Hide</button>
+      <button class="btn" id="nx-cancel">Cancel</button>
+    </div>
+  </div>
+</dialog>
+
 <dialog id="co-dialog">
   <div class="dlg-head">
     <div style="flex:1;min-width:0">
@@ -406,7 +426,8 @@ const SOURCE_LABEL = { remotive: "Remotive", arbeitnow: "Arbeitnow", himalayas: 
   ats_boards: "Company boards", greenhouse: "Greenhouse", lever: "Lever", ashby: "Ashby",
   adzuna: "Adzuna", jsearch: "JSearch", serpapi: "Google Jobs", google_careers: "Company sites (Google)" };
 const EXCLUDE_LABEL = { remote_restricted: "remote but restricted to other countries", other_city: "other Indian cities",
-  other_country: "outside India", unknown_location: "no clear location", not_remote: "not remote", dismissed: "dismissed by you" };
+  other_country: "outside India", unknown_location: "no clear location", not_remote: "not remote", dismissed: "dismissed by you",
+  avoided_company: "companies you skip", avoided_skill: "tech stacks you skip" };
 const STATUSES = ["saved", "applied", "interviewing", "offer", "rejected", "dismissed"];
 const STATUS_LABEL = { saved: "Saved", applied: "Applied", interviewing: "Interviewing", offer: "Offer", rejected: "Rejected", dismissed: "Dismissed" };
 
@@ -518,6 +539,10 @@ function renderProfile(editing = false) {
       h("div", { class: "skills" }, h("span", { class: "small muted" }, "Searches:"), p.search_queries.map(q => h("span", { class: "chip" }, q))),
       h("details", {}, h("summary", {}, `${p.skills.length} skills`),
         h("div", { class: "skills" }, p.skills.map(s => h("span", { class: "chip" }, s)))),
+      (p.avoid_skills?.length || p.avoid_companies?.length) ? h("div", { class: "skills" },
+        h("span", { class: "small muted", title: "Jobs matching these are hidden from every search" }, "Not interested:"),
+        (p.avoid_skills || []).map(s => ruleChip("skill", s, `${s} jobs`)),
+        (p.avoid_companies || []).map(c => ruleChip("company", c, c))) : null,
       state.resumeFile ? h("div", { class: "small muted", style: "margin-top:6px" }, "Saved resume: ",
         h("a", { href: "/api/resume/file" }, state.resumeFile.filename),
         ` · uploaded ${new Date(state.resumeFile.uploaded_at).toLocaleDateString()} · analysed once, reused for every search`) : null),
@@ -527,6 +552,10 @@ function renderProfile(editing = false) {
       state.resumeFile ? h("button", { class: "btn sm", title: "Run the AI analysis again on the saved resume",
         onclick: e => reanalyzeResume(e.currentTarget) }, "Re-analyse") : null)));
 }
+
+const ruleChip = (kind, value, label) => h("span", { class: "chip warn" }, label, " ",
+  h("button", { class: "chip-x", title: "Remove this rule", "aria-label": `Remove ${label}`,
+    onclick: () => removeRule(kind, value) }, "✕"));
 
 function renderProfileEditor(p, view) {
   const field = (label, value, id, rows = 2) => h("label", { class: "field" }, h("span", {}, label),
@@ -541,6 +570,11 @@ function renderProfileEditor(p, view) {
     field("Target roles", p.target_roles.join(", "), "e-roles"),
     field("Search queries", p.search_queries.join(", "), "e-queries"),
     field("Skills", p.skills.join(", "), "e-skills", 3),
+    h("h3", { style: "margin:14px 0 2px" }, "Not interested"),
+    h("p", { class: "muted small", style: "margin-top:0" },
+      "Hidden from every search. A skill hides jobs whose title asks for it and none of your own skills (\"Java Developer\" goes, \"Java + React Developer\" stays)."),
+    field("Skip jobs asking for", (p.avoid_skills || []).join(", "), "e-avoid-skills"),
+    field("Skip companies", (p.avoid_companies || []).join(", "), "e-avoid-companies"),
     h("div", { class: "row", style: "margin-top:8px" },
       h("button", { class: "btn primary", onclick: saveProfile }, "Save"),
       h("button", { class: "btn", onclick: () => renderProfile() }, "Cancel")));
@@ -550,7 +584,8 @@ async function saveProfile() {
   const years = $("#e-years").value;
   const updated = { ...state.profile, candidate_name: $("#e-name").value.trim(),
     years_of_experience: years === "" ? null : Number(years), seniority: $("#e-seniority").value,
-    target_roles: splitList($("#e-roles").value), search_queries: splitList($("#e-queries").value), skills: splitList($("#e-skills").value) };
+    target_roles: splitList($("#e-roles").value), search_queries: splitList($("#e-queries").value), skills: splitList($("#e-skills").value),
+    avoid_skills: splitList($("#e-avoid-skills").value), avoid_companies: splitList($("#e-avoid-companies").value) };
   try { state.profile = await api("/api/profile", { method: "PUT", body: updated }); toast("Profile saved"); renderProfile(); }
   catch (e) { toast(e.message, true); }
 }
@@ -708,7 +743,8 @@ function jobCard(j) {
       h("div", { class: "actions" },
         ["saved", "applied", "dismissed"].map(st => h("button", {
           class: "btn sm" + (j.tracking_status === st ? " on" : ""),
-          onclick: () => setJobStatus(j, j.tracking_status === st ? null : st) },
+          onclick: () => st === "dismissed" && j.tracking_status !== st ? askNotInterested(j)
+                                                                          : setJobStatus(j, j.tracking_status === st ? null : st) },
           { saved: "★ Save", applied: "✓ Applied", dismissed: "✕ Not interested" }[st])),
         h("button", { class: "btn sm", onclick: () => openKit(j) }, "✉ Cover letter & tips"),
         tailorButton(j),
@@ -726,6 +762,70 @@ async function setJobStatus(job, status) {
     else jobs.forEach(x => { if (x.key === job.key) x.tracking_status = status || ""; });
     renderJobs(); loadStatus();
     toast(status === "dismissed" ? "Hidden — won't show again" : status ? `Marked ${STATUS_LABEL[status].toLowerCase()}` : "Removed from tracker");
+  } catch (e) { toast(e.message, true); }
+}
+
+// ---------------------------------------------------------------- "Not interested" rules
+const nxDialog = $("#nx-dialog");
+let nxJob = null;
+$("#nx-close").addEventListener("click", () => nxDialog.close());
+$("#nx-cancel").addEventListener("click", () => nxDialog.close());
+$("#nx-ok").addEventListener("click", confirmNotInterested);
+
+const lowerSet = list => new Set((list || []).map(s => s.toLowerCase()));
+// Same rule as the server (app/services/preferences.py), to tidy the results already on screen.
+const COMPANY_SUFFIXES = new Set(["inc", "llc", "ltd", "limited", "pvt", "private", "plc", "corp", "corporation",
+  "co", "company", "gmbh", "llp", "the"]);
+const companyWords = name => (name.toLowerCase().match(/[a-z0-9&]+/g) || []).filter(w => !COMPANY_SUFFIXES.has(w));
+const containsWords = (words, part) => part.length > 0 &&
+  words.some((_, i) => part.every((w, k) => words[i + k] === w));
+function ruleHides(job, p) {
+  const words = companyWords(job.company || "");
+  if ((p.avoid_companies || []).some(c => containsWords(words, companyWords(c)))) return true;
+  const named = lowerSet(job.title_skills), avoided = lowerSet(p.avoid_skills), mine = lowerSet(p.skills);
+  return [...named].some(s => avoided.has(s)) && ![...named].some(s => mine.has(s));
+}
+
+function askNotInterested(job) {
+  nxJob = job;
+  $("#nx-sub").textContent = `${job.title} · ${job.company}`;
+  const mine = lowerSet(state.profile?.skills);
+  const stack = (job.title_skills || []).filter(s => !mine.has(s.toLowerCase()));
+  clear($("#nx-options"),
+    stack.map(s => h("label", { class: "check-line" }, h("input", { type: "checkbox", class: "nx-skill", value: s }),
+      ` Jobs whose title asks for `, h("b", {}, s), ` (not one of your skills)`)),
+    job.company ? h("label", { class: "check-line" }, h("input", { type: "checkbox", id: "nx-company" }),
+      " All jobs from ", h("input", { type: "text", id: "nx-company-name", value: job.company, style: "width:260px" })) : null,
+    h("div", { class: "small muted", style: "margin-top:6px" },
+      "Leave both unticked to hide just this job. You can remove a rule later from your profile."));
+  nxDialog.showModal();
+}
+
+async function confirmNotInterested() {
+  const job = nxJob;
+  const skills = [...document.querySelectorAll(".nx-skill:checked")].map(i => i.value);
+  const company = $("#nx-company")?.checked ? $("#nx-company-name").value.trim() : "";
+  nxDialog.close();
+  await setJobStatus(job, "dismissed");
+  if (!skills.length && !company) return;
+  try {
+    state.profile = await api("/api/profile/avoid", { method: "POST",
+      body: { add_skills: skills, add_companies: company ? [company] : [] } });
+    renderProfile();
+    const jobs = state.search?.response?.jobs || [];
+    const kept = jobs.filter(x => !ruleHides(x, state.profile));
+    const more = jobs.length - kept.length;
+    if (state.search?.response) state.search.response.jobs = kept;
+    renderJobs();
+    toast(more ? `Rule saved — hid ${more} more similar job${more > 1 ? "s" : ""}` : "Rule saved for future searches");
+  } catch (e) { toast(e.message, true); }
+}
+
+async function removeRule(kind, value) {
+  try {
+    state.profile = await api("/api/profile/avoid", { method: "POST",
+      body: kind === "skill" ? { remove_skills: [value] } : { remove_companies: [value] } });
+    renderProfile(); toast("Rule removed — applies from the next search");
   } catch (e) { toast(e.message, true); }
 }
 

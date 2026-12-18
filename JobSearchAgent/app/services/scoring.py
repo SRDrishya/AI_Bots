@@ -27,7 +27,7 @@ from pydantic import BaseModel, Field
 from app.models import JobListing, ResumeProfile, ScoredJob, years_required
 from app.services.ai import ai_available, generate_json
 from app.services.gemini import GeminiError
-from app.services.skills import extract_skills, normalize_skill
+from app.services.skills import COMMON_SKILLS, extract_skills, normalize_skill, title_skills
 from app.sources.base import _GENERIC, _words, clean_query  # shared title tokenisation
 
 log = logging.getLogger(__name__)
@@ -35,7 +35,6 @@ log = logging.getLogger(__name__)
 W_TITLE, W_SKILLS, W_TEXT = 0.40, 0.35, 0.25
 LOCAL_BONUS, RECENT_BONUS = 3, 2
 # Skills nearly every web job lists: they count for less, so "HTML, CSS, Git" can't make a Java job a match.
-_COMMON_SKILLS = {"html", "css", "git", "rest apis", "agile", "scrum", "jira", "excel", "linux", "json"}
 COMMON_WEIGHT = 0.4
 STACK_NONE, STACK_PARTIAL = 0.6, 0.85  # title's technologies: none of them yours / only some
 GEMINI_TOP_N = 25
@@ -184,7 +183,7 @@ def skill_fit(job_skills: list[str], have: set[str]) -> float:
     """Weighted share of the job's skills you have; common skills count for less."""
     if not job_skills:
         return 0.5  # no detectable skills (very short description) -> neutral
-    weights = {s: COMMON_WEIGHT if s.lower() in _COMMON_SKILLS else 1.0 for s in job_skills}
+    weights = {s: COMMON_WEIGHT if s.lower() in COMMON_SKILLS else 1.0 for s in job_skills}
     core_first = sorted(job_skills, key=lambda s: -weights[s])[:8]  # the 8 that matter most
     total = sum(weights[s] for s in core_first)
     got = sum(w for s, w in weights.items() if s.lower() in have)
@@ -193,7 +192,7 @@ def skill_fit(job_skills: list[str], have: set[str]) -> float:
 
 def stack_fit(title: str, have: set[str]) -> tuple[float, str]:
     """Penalty when the title names technologies you don't have, e.g. 'Java Full Stack Developer'."""
-    named = [s for s in extract_skills(title) if s.lower() not in _COMMON_SKILLS]
+    named = title_skills(title)
     if not named:
         return 1.0, ""
     lacking = [s for s in named if s.lower() not in have]

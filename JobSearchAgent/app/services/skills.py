@@ -161,6 +161,10 @@ def _alias_pattern(alias: str) -> str:
     return rf"(?<![A-Za-z0-9+#.]){re.escape(alias)}(?![A-Za-z0-9+#])"
 
 
+# Skills nearly every web job lists: they say little about the job's real stack.
+COMMON_SKILLS = {"html", "css", "git", "rest apis", "agile", "scrum", "jira", "excel", "linux", "json"}
+
+
 @lru_cache(maxsize=1)
 def _compiled_skills() -> list[tuple[str, re.Pattern[str]]]:
     return [
@@ -178,6 +182,11 @@ def extract_skills(text: str) -> list[str]:
             counts.append((skill, n))
     counts.sort(key=lambda item: -item[1])
     return [skill for skill, _ in counts]
+
+
+def title_skills(title: str) -> list[str]:
+    """The technologies a job title names, e.g. ['Java'] for 'Java Full Stack Developer'."""
+    return [s for s in extract_skills(title) if s.lower() not in COMMON_SKILLS]
 
 
 def normalize_skill(name: str) -> str:
