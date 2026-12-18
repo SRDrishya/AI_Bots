@@ -174,7 +174,7 @@ async def test_run_search_pipeline(store, monkeypatch):
 
     seen_profiles = []
 
-    async def fake_score(jobs, profile, key, model):
+    async def fake_score(jobs, profile, key, model, cache=None):
         seen_profiles.append((key, model))
         scored = [ScoredJob(**j.model_dump(), match_score=90 - i) for i, j in enumerate(jobs)]
         return ScoringResult(scored, "local")
@@ -208,7 +208,7 @@ async def test_run_search_drops_not_interested_before_scoring(store, monkeypatch
 
     scored_titles = []
 
-    async def fake_score(jobs, profile, key, model):
+    async def fake_score(jobs, profile, key, model, cache=None):
         scored_titles.extend(j.company for j in jobs)
         return ScoringResult([ScoredJob(**j.model_dump(), match_score=80) for j in jobs], "local")
 

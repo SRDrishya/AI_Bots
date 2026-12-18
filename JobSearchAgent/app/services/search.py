@@ -2,7 +2,7 @@
 
 fetch (all sources, concurrent) -> refine (location filter + de-dup)
 -> drop jobs matching your "Not interested" rules
--> score (local + Gemini top-N) -> annotate (new / tracked, hide dismissed)
+-> score (local + Gemini top-N, reusing saved AI scores) -> annotate (new / tracked, hide dismissed)
 -> cap to max_results -> mark seen -> save to history -> email the new jobs
 """
 from __future__ import annotations
@@ -14,7 +14,7 @@ from app.models import SearchRequest, SearchResponse
 from app.services.filtering import refine_jobs
 from app.services.notify import notify_new_jobs
 from app.services.preferences import apply_avoid
-from app.services.scoring import score_jobs
+from app.services.scoring import score_fingerprint, score_jobs
 from app.services.storage import Storage, get_storage
 from app.sources import build_context, fetch_all
 from app.sources.quota import QuotaTracker
@@ -37,7 +37,10 @@ async def run_search(
     raw_jobs, statuses = await fetch_all(request, ctx=ctx)
     refined = refine_jobs(raw_jobs, city=ctx.city, remote_only=request.remote_only)
     wanted, avoided = apply_avoid(refined.jobs, request.profile)
-    scored = await score_jobs(wanted, request.profile, ctx.keys.gemini_api_key, ctx.keys.gemini_model)
+    ai_cache = storage.ai_score_cache(score_fingerprint(request.profile))
+    scored = await score_jobs(wanted, request.profile, ctx.keys.gemini_api_key, ctx.keys.gemini_model,
+                              cache=ai_cache)
+    ai_cache.save()
     annotated = storage.annotate(scored.jobs)
 
     shown = annotated.jobs[: request.max_results]
