@@ -22,6 +22,7 @@ from app.models import (
     ATSBoardConfig,
     CompanyCheckRequest,
     CompanyCheckResult,
+    CompanyWatchResult,
     CombinedSearch,
     EmailAccountsResponse,
     EmailJobsResponse,
@@ -305,6 +306,22 @@ def create_app(storage: Storage | None = None, start_scheduler: bool = True) -> 
                 log.info("Company board check failed for %s/%s: %r", board.provider, board.slug, exc)
                 raise HTTPException(status_code=422, detail="unreachable") from exc
         return CompanyCheckResult(board=board, job_count=count)
+
+    @app.post("/api/companies/watch", response_model=CompanyWatchResult)
+    async def watch_company(board: ATSBoardConfig) -> CompanyWatchResult:
+        """Add a board seen on a job card (ScoredJob.company_board) to the watch list,
+        after confirming its jobs can be read. Error code (detail): unreachable."""
+        current = store.load_companies()
+        if any(b.provider == board.provider and b.slug.lower() == board.slug.lower() for b in current):
+            return CompanyWatchResult(added=False, job_count=0, companies=current)
+        async with new_client() as client:
+            try:
+                count = await count_board_jobs(board, client)
+            except Exception as exc:
+                log.info("Company board check failed for %s/%s: %r", board.provider, board.slug, exc)
+                raise HTTPException(status_code=422, detail="unreachable") from exc
+        saved = store.save_companies([*current, board.model_copy(update={"enabled": True})])
+        return CompanyWatchResult(added=True, job_count=count, companies=saved)
 
     # ------------------------------------------------------------------ search
     @app.post("/api/search", response_model=SearchResponse)

@@ -393,3 +393,52 @@ def test_company_check(client, monkeypatch):
     assert ok == {"board": {"provider": "lever", "slug": "acme", "label": "", "enabled": True}, "job_count": 7}
     bad = client.post("/api/companies/check", json={"url": "https://example.com/careers"})
     assert bad.status_code == 422 and bad.json()["detail"] == "unsupported_link"
+
+
+def test_job_card_offers_its_company_board():
+    from app.models import JobLink, ScoredJob, board_label
+
+    base = dict(id="x", title="Software Engineer", source="jsearch", match_score=70)
+    wd = ScoredJob(**base, company="IND002 Thomson Reuters International Services Private Limited",
+                   url="https://thomsonreuters.wd5.myworkdayjobs.com/en-US/External_Career_Site/job/Chennai/SE_123")
+    assert wd.company_board.model_dump() == {"provider": "workday", "slug": "thomsonreuters.wd5/External_Career_Site",
+                                             "label": "Thomson Reuters International Services", "enabled": True}
+    # Found through a merged duplicate's link too.
+    merged = ScoredJob(**base, company="JumpCloud", url="https://jsearch.example/1",
+                       alt_links=[JobLink(source="lever", url="https://jobs.lever.co/jumpcloud/abc-123")])
+    assert (merged.company_board.provider, merged.company_board.slug) == ("lever", "jumpcloud")
+    assert ScoredJob(**base, company="Acme", url="https://acme.example/careers/1").company_board is None
+    assert ScoredJob(**base, company="Acme", url="").model_dump()["company_board"] is None
+
+    assert board_label("RELX India (Pvt) Ltd RX div Company") == "RELX India"
+    assert board_label("3M India Ltd") == "3M India"
+    assert board_label("5100 Kyndryl Solutions Private Limited") == "Kyndryl Solutions"
+
+
+def test_watch_company_from_a_job_card(client, monkeypatch):
+    import app.main as main_mod
+
+    checked = []
+
+    async def count(board, _client):
+        checked.append(board.slug)
+        if board.slug == "gone":
+            raise RuntimeError("404")
+        return 12
+
+    monkeypatch.setattr(main_mod, "count_board_jobs", count)
+    client.put("/api/companies", json=[{"provider": "lever", "slug": "acme", "label": "Acme"}])
+
+    res = client.post("/api/companies/watch", json={"provider": "lever", "slug": "jumpcloud", "label": "JumpCloud"})
+    body = res.json()
+    assert body["added"] is True and body["job_count"] == 12
+    assert [b["slug"] for b in body["companies"]] == ["acme", "jumpcloud"]
+    assert [b["slug"] for b in client.get("/api/companies").json()] == ["acme", "jumpcloud"]
+
+    again = client.post("/api/companies/watch", json={"provider": "lever", "slug": "JumpCloud"}).json()
+    assert again["added"] is False and len(again["companies"]) == 2
+    assert checked == ["jumpcloud"]                                  # no board check for one already watched
+
+    bad = client.post("/api/companies/watch", json={"provider": "lever", "slug": "gone"})
+    assert bad.status_code == 422 and bad.json()["detail"] == "unreachable"
+    assert len(client.get("/api/companies").json()) == 2

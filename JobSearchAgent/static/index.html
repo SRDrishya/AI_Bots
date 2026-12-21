@@ -766,6 +766,7 @@ function jobCard(j) {
         h("button", { class: "btn sm", onclick: () => openKit(j) }, "✉ Cover letter & tips"),
         tailorButton(j),
         h("button", { class: "btn sm", onclick: () => openCompany(j) }, "🏢 Company"),
+        watchButton(j),
         h("span",{ class: "small muted" }, "Apply via: ", linkList)),
       j.description ? h("details", {}, h("summary", {}, "Job description"), h("div", { class: "desc" }, j.description)) : null));
 }
@@ -1358,13 +1359,39 @@ const COMPANY_ERROR = {
 };
 const boardTitle = b => b.label || b.slug.split("/")[0].split(".")[0].replace(/[-_]+/g, " ");
 
+const sameBoard = (a, b) => a.provider === b.provider && a.slug.toLowerCase() === b.slug.toLowerCase();
+
+// Job cards: one click adds the company's careers board (when the job links to one) to the watch list.
+function watchButton(j) {
+  const board = j.company_board;
+  if (!board || !state.companies) return null;
+  const where = BOARD_LABEL[board.provider] || board.provider;
+  if (state.companies.some(b => sameBoard(b, board)))
+    return h("span", { class: "chip", title: `Every search checks ${board.label}'s ${where} careers board` }, "👁 Watching");
+  return h("button", { class: "btn sm", title: `Check ${board.label}'s ${where} careers board in every search`,
+    onclick: async e => {
+      const btn = e.currentTarget;
+      btn.disabled = true; btn.textContent = "Checking…";
+      try {
+        const res = await api("/api/companies/watch", { method: "POST", body: board });
+        state.companies = res.companies;
+        renderJobs();
+        toast(res.added ? `Watching ${board.label}: ${res.job_count} open jobs on its careers board`
+                        : `${board.label} is already on your watch list`);
+      } catch (err) {
+        toast(COMPANY_ERROR[err.message] || err.message, true);
+        btn.disabled = false; btn.textContent = "👁 Watch company";
+      }
+    } }, "👁 Watch company");
+}
+
 async function loadCompanies() {
   try { state.companies = await api("/api/companies"); renderCompanies(); }
   catch (e) { toast(e.message, true); }
 }
 async function saveCompanies(list) {
   state.companies = await api("/api/companies", { method: "PUT", body: list });
-  renderCompanies();
+  renderCompanies(); renderJobs();
 }
 function renderCompanies() {
   const list = state.companies || [];
@@ -1502,7 +1529,8 @@ $("#email-rescan").addEventListener("click", () => searchEmailJobs(true));
 // ---------------------------------------------------------------- boot
 (async function boot() {
   try {
-    await Promise.all([loadStatus(), loadProfile(), loadTailoredIndex()]);
+    await Promise.all([loadStatus(), loadProfile(), loadTailoredIndex(),
+      api("/api/companies").then(list => { state.companies = list; }).catch(() => {})]);
     await loadLatestSearch();
     if (state.status.schedule.running) pollSchedule();
     const params = new URLSearchParams(location.search);
