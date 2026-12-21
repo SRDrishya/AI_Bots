@@ -202,6 +202,7 @@
           <button class="btn sm" data-filter="new">New</button>
           <button class="btn sm" data-filter="local">Chennai</button>
           <button class="btn sm" data-filter="remote">Remote</button>
+          <button class="btn sm" data-filter="company" title="Straight from company careers sites: your watched companies and Google's careers-page results">Company sites</button>
           <button class="btn sm" data-filter="untracked">Not acted on</button>
         </div>
         <span class="grow"></span>
@@ -426,7 +427,19 @@ function ago(iso) {
 const fmtDateTime = iso => iso ? new Date(iso).toLocaleString([], { dateStyle: "medium", timeStyle: "short" }) : "—";
 const SOURCE_LABEL = { remotive: "Remotive", arbeitnow: "Arbeitnow", himalayas: "Himalayas", jobicy: "Jobicy",
   ats_boards: "Company boards", greenhouse: "Greenhouse", lever: "Lever", ashby: "Ashby",
-  adzuna: "Adzuna", jsearch: "JSearch", serpapi: "Google Jobs", google_careers: "Company sites (Google)" };
+  adzuna: "Adzuna", jsearch: "JSearch", serpapi: "Google Jobs", google_careers: "Company sites (Google)",
+  workday: "Workday", smartrecruiters: "SmartRecruiters" };
+// Sources that are a company's own careers site (the watched boards, plus careers pages found through Google).
+const COMPANY_SOURCES = new Set(["greenhouse", "lever", "ashby", "workday", "smartrecruiters", "google_careers"]);
+const fromCompanySite = j => COMPANY_SOURCES.has(j.source) || (j.alt_links || []).some(l => COMPANY_SOURCES.has(l.source));
+const FILTERS = {
+  all: () => true,
+  new: j => j.is_new,
+  local: j => j.location_match === "local",
+  remote: j => j.location_match === "remote",
+  company: fromCompanySite,
+  untracked: j => !j.tracking_status,
+};
 const EXCLUDE_LABEL = { remote_restricted: "remote but restricted to other countries", other_city: "other Indian cities",
   other_country: "outside India", unknown_location: "no clear location", not_remote: "not remote", dismissed: "dismissed by you", below_min_score: "below your min score",
   avoided_company: "companies you skip", avoided_skill: "tech stacks you skip" };
@@ -702,11 +715,7 @@ const SORTERS = {
 };
 
 function visibleJobs() {
-  let jobs = [...(state.search?.response.jobs || [])];
-  const f = state.filter;
-  if (f === "new") jobs = jobs.filter(j => j.is_new);
-  if (f === "local" || f === "remote") jobs = jobs.filter(j => j.location_match === f);
-  if (f === "untracked") jobs = jobs.filter(j => !j.tracking_status);
+  let jobs = (state.search?.response.jobs || []).filter(FILTERS[state.filter] || FILTERS.all);
   const sorter = SORTERS[state.sort];
   if (sorter) jobs.sort(sorter);
   return jobs;
@@ -715,6 +724,11 @@ function visibleJobs() {
 function renderJobs() {
   const jobs = visibleJobs();
   if (!state.search) return;
+  const all = state.search.response.jobs || [];
+  $$("#filters button").forEach(b => {
+    b.dataset.label ??= b.textContent;
+    b.textContent = `${b.dataset.label} ${all.filter(FILTERS[b.dataset.filter]).length}`;
+  });
   clear($("#jobs"), jobs.length ? jobs.map(jobCard) : h("div", { class: "empty" }, "No jobs match this filter."));
 }
 
