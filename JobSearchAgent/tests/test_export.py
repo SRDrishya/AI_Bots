@@ -9,7 +9,7 @@ from openpyxl import load_workbook
 from app.models import JobLink, ResumeProfile, ScoredJob, StatusChange, TrackedJob
 from app.services.coaching import _KitOut, generate_kit
 from app.services import coaching
-from app.services.export import jobs_csv, jobs_xlsx, safe, tracker_csv, tracker_xlsx
+from app.services.export import engine_label, jobs_csv, jobs_xlsx, safe, tracker_csv, tracker_xlsx
 
 EVIL = '=HYPERLINK("http://evil.example","click")'
 
@@ -122,3 +122,15 @@ async def test_generate_kit_prompt_and_cleanup(monkeypatch):
     assert kit.resume_tips == ["Lead with Spark work", "Quantify pipeline volume"]
     assert kit.talking_points == ["Address dbt honestly"]
     assert kit.job_key == "k1" and kit.tone == "warm" and kit.created_at
+
+
+@pytest.mark.parametrize(("engine", "label"), [
+    ("gemini", "AI"), ("gemini_partial", "AI (partly)"), ("local_ai_failed", "Local (AI unavailable)"),
+    ("local", "Local"), ("mixed", "Mixed"),
+    # searches saved before the codes carried provider messages: never copy them into a file
+    ("local (gemini failed: Claude account has no credit left (console.anthropic.com → Billing))",
+     "Local (AI unavailable)"),
+    ("gemini (partial: Gemini timed out)", "AI (partly)"),
+])
+def test_engine_label(engine, label):
+    assert engine_label(engine) == label

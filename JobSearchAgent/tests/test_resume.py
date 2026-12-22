@@ -145,7 +145,7 @@ async def test_gemini_failure_falls_back(monkeypatch):
 
     monkeypatch.setattr(resume_mod, "analyze_gemini", boom)
     profile = await analyze_resume("cv.txt", SAMPLE.encode(), gemini_api_key="fake")
-    assert profile.analysis_engine == "local (gemini failed)"
+    assert profile.analysis_engine == "local_ai_failed"
     assert profile.skills
 
 

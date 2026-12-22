@@ -50,6 +50,15 @@ def test_status_without_keys(client):
     assert by_name["himalayas"] == {"name": "himalayas", "needs_key": False, "configured": True}
     assert by_name["jsearch"]["needs_key"] and not by_name["jsearch"]["configured"]
     assert s["schedule"]["settings"]["run_time"] == "08:00"
+    assert s["ai_backup"] is False and "ai_providers" not in s   # no AI model names on the page
+
+
+def test_status_says_backup_without_naming_models(client, monkeypatch):
+    monkeypatch.setenv("GEMINI_API_KEY", "g")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "a")
+    s = client.get("/api/status").json()
+    assert s["gemini_configured"] is True and s["ai_backup"] is True
+    assert "claude" not in str({k: v for k, v in s.items() if k != "gemini_model"}).lower()
 
 
 def test_email_routes_are_read_only_and_require_oauth_configuration(client, monkeypatch):
@@ -219,7 +228,7 @@ def test_application_kit(client, monkeypatch):
 
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
     r = client.post("/api/application-kit", json={"job": job})
-    assert r.status_code == 400 and "Gemini" in r.json()["detail"]
+    assert r.status_code == 400 and r.json()["detail"] == "ai_not_configured"
 
     monkeypatch.setenv("GEMINI_API_KEY", "test-key")
     assert client.post("/api/application-kit", json={"job": job}).status_code == 400  # no resume yet
@@ -249,7 +258,7 @@ def test_application_kit(client, monkeypatch):
     assert warm["tone"] == "warm" and len(calls) == 3  # different tone -> new letter
 
     err = client.post("/api/application-kit", json={"job": job, "tone": "concise"})
-    assert err.status_code == 502 and "quota" in err.json()["detail"]
+    assert err.status_code == 502 and err.json()["detail"] == "ai_unavailable"  # provider text stays in the log
 
 
 # ------------------------------------------------------------------ resume kept locally, analysed once
@@ -314,7 +323,7 @@ def test_company_endpoints(client, monkeypatch):
     body = {"company": "Zoho", "role": "Data Engineer"}
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
     no_key = client.post("/api/company/insights", json=body).json()
-    assert no_key["insight"] is None and "GEMINI_API_KEY" in no_key["ai_error"] and len(no_key["links"]) == 5
+    assert no_key["insight"] is None and no_key["ai_error"] == "ai_not_configured" and len(no_key["links"]) == 5
 
     monkeypatch.setenv("GEMINI_API_KEY", "k")
     calls = []
@@ -334,7 +343,7 @@ def test_company_endpoints(client, monkeypatch):
 
     broken = client.post("/api/company/insights", json={"company": "Broken"})
     assert broken.status_code == 200  # AI failure never breaks the dialog
-    assert broken.json()["insight"] is None and "overloaded" in broken.json()["ai_error"]
+    assert broken.json()["insight"] is None and broken.json()["ai_error"] == "ai_unavailable"
     assert broken.json()["links"]
 
 

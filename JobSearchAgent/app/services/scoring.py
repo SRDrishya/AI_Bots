@@ -370,7 +370,7 @@ def _calibrate(jobs: list[ScoredJob], local_scores: dict[str, int]) -> list[Scor
 @dataclass
 class ScoringResult:
     jobs: list[ScoredJob]
-    engine: str  # "local" | "gemini" | "local (gemini failed: ...)" | "gemini (partial: ...)"
+    engine: str  # code: "local" | "gemini" | "gemini_partial" | "local_ai_failed" (details go to the log)
 
 
 class ScoreCache(Protocol):
@@ -430,11 +430,14 @@ async def score_jobs(
 
     if not ai:
         if errors:
-            return ScoringResult(local, f"local (gemini failed: {errors[0]})")
+            log.warning("AI scoring unavailable, using local scores: %s", errors[0])
+            return ScoringResult(local, "local_ai_failed")
         return ScoringResult(local, "local")
 
     final = _calibrate([_apply_gemini(j, ai[j.id]) if j.id in ai else j for j in local],
                        {j.id: j.match_score for j in local})
     final.sort(key=lambda j: (j.match_score, j.scoring_engine == "gemini"), reverse=True)
-    engine = "gemini" if not errors else f"gemini (partial: {errors[0]})"
+    if errors:
+        log.warning("AI scored only part of the jobs: %s", errors[0])
+    engine = "gemini" if not errors else "gemini_partial"
     return ScoringResult(final, engine)

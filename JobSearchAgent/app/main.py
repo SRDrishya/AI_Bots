@@ -49,7 +49,7 @@ from app.services import export
 from app.services.coaching import KitCache, generate_kit
 from app.services.company import InsightCache, generate_insight, quick_links
 from app.services.email_jobs import EmailIntegrationError, EmailJobService
-from app.services.ai import NO_KEY_HINT, ai_available, describe as describe_ai
+from app.services.ai import AI_NOT_CONFIGURED, ai_available, error_code, providers
 from app.services.gemini import GeminiError
 from app.services.preferences import update_rules
 from app.services.resume import ResumeParseError, analyze_text, extract_text
@@ -78,7 +78,7 @@ class AppStatus(BaseModel):
     has_profile: bool
     gemini_configured: bool
     gemini_model: str
-    ai_providers: str = ""  # e.g. 'Claude (claude-opus-5-5), fallback Gemini (gemini-3.8-flash)'
+    ai_backup: bool = False  # a second AI provider takes over when the main one fails
     sources: list[SourceInfo]
     quota: dict
     schedule: ScheduleStatus
@@ -138,7 +138,7 @@ def create_app(storage: Storage | None = None, start_scheduler: bool = True) -> 
             has_profile=store.load_profile() is not None,
             gemini_configured=ai_available(keys.gemini_api_key),
             gemini_model=keys.gemini_model,
-            ai_providers=describe_ai(keys.gemini_api_key, keys.gemini_model),
+            ai_backup=len(providers(keys.gemini_api_key)) > 1,
             sources=sources,
             quota=QuotaTracker(store).snapshot(),
             schedule=scheduler.status(),
@@ -414,7 +414,7 @@ def create_app(storage: Storage | None = None, start_scheduler: bool = True) -> 
         if fmt == "csv":
             return _download(export.jobs_csv(jobs), fmt, stem)
         meta = {"Search run": summary.created_at, "Type": summary.trigger, "Location": summary.location,
-                "Queries": ", ".join(summary.queries), "Scoring": summary.scoring_engine}
+                "Queries": ", ".join(summary.queries), "Scoring": export.engine_label(summary.scoring_engine)}
         return _download(export.jobs_xlsx(jobs, store.load_profile(), meta), fmt, stem)
 
     @app.get("/api/tracker/export")
@@ -429,7 +429,7 @@ def create_app(storage: Storage | None = None, start_scheduler: bool = True) -> 
     async def application_kit(body: ApplicationKitRequest) -> ApplicationKit:
         keys = resolve_keys(None)
         if not ai_available(keys.gemini_api_key):
-            raise HTTPException(status_code=400, detail=f"Cover letters need {NO_KEY_HINT}")
+            raise HTTPException(status_code=400, detail=AI_NOT_CONFIGURED)
         profile = store.load_profile()
         if profile is None:
             raise HTTPException(status_code=400, detail="Upload your resume first")
@@ -441,7 +441,8 @@ def create_app(storage: Storage | None = None, start_scheduler: bool = True) -> 
             kit = await generate_kit(job, profile, store.load_resume_text(), api_key=keys.gemini_api_key,
                                      model=keys.gemini_model, tone=body.tone)
         except GeminiError as exc:
-            raise HTTPException(status_code=502, detail=str(exc)) from exc
+            log.warning("AI request failed: %s", exc)
+            raise HTTPException(status_code=502, detail=error_code(exc)) from exc
         cache.put(kit)
         return kit
 
@@ -464,7 +465,7 @@ def create_app(storage: Storage | None = None, start_scheduler: bool = True) -> 
         """AI draft of a resume tailored to one job (cached per job unless regenerate=true)."""
         keys = resolve_keys(None)
         if not ai_available(keys.gemini_api_key):
-            raise HTTPException(status_code=400, detail=f"Tailored resumes need {NO_KEY_HINT}")
+            raise HTTPException(status_code=400, detail=AI_NOT_CONFIGURED)
         profile, resume_text = store.load_profile(), store.load_resume_text()
         if profile is None or not resume_text.strip():
             raise HTTPException(status_code=400, detail="Upload your original resume first")
@@ -476,7 +477,8 @@ def create_app(storage: Storage | None = None, start_scheduler: bool = True) -> 
             draft = await prepare_tailored(job, description, profile, resume_text,
                                            api_key=keys.gemini_api_key, model=keys.gemini_model)
         except GeminiError as exc:
-            raise HTTPException(status_code=502, detail=str(exc)) from exc
+            log.warning("AI request failed: %s", exc)
+            raise HTTPException(status_code=502, detail=error_code(exc)) from exc
         if previous := tailored.get(job.key):
             draft.files = previous.files  # files already generated stay downloadable
         tailored.put(draft)
@@ -526,7 +528,7 @@ def create_app(storage: Storage | None = None, start_scheduler: bool = True) -> 
                                            links=quick_links(body.company, body.role, body.location))
         keys = resolve_keys(None)
         if not ai_available(keys.gemini_api_key):
-            response.ai_error = f"Add {NO_KEY_HINT} for an AI summary — the links above still work."
+            response.ai_error = AI_NOT_CONFIGURED
             return response
         cache = InsightCache(store)
         if not body.regenerate and (cached := cache.get(body.company, body.role)):
@@ -536,7 +538,8 @@ def create_app(storage: Storage | None = None, start_scheduler: bool = True) -> 
             insight = await generate_insight(body.company, body.role, body.location,
                                              api_key=keys.gemini_api_key, model=keys.gemini_model)
         except GeminiError as exc:
-            response.ai_error = str(exc)
+            log.warning("AI company summary failed: %s", exc)
+            response.ai_error = error_code(exc)
             return response
         cache.put(insight)
         response.insight = insight

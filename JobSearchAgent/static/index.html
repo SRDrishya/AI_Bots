@@ -400,10 +400,25 @@ async function api(path, opts = {}) {
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
     const detail = Array.isArray(data.detail) ? data.detail.map(d => d.msg).join("; ") : data.detail;
-    throw Object.assign(new Error(detail || `Request failed (${res.status})`), { status: res.status });
+    throw Object.assign(new Error(AI_ERROR[detail] || detail || `Request failed (${res.status})`), { status: res.status });
   }
   return data;
 }
+
+// AI failures arrive as codes; the reason (quota, credit, outage) is in the app's log.
+const AI_ERROR = {
+  ai_unavailable: "The AI isn't available right now (usually its daily limit). Please try again later.",
+  ai_not_configured: "AI isn't set up yet: add an AI key to the .env file and restart the app.",
+};
+// Scoring codes -> words. Also reads searches saved before the codes ("local (gemini failed: …)").
+function engineKind(e = "") {
+  if (e === "gemini") return "ai";
+  if (e === "mixed") return "mixed";
+  if (e.startsWith("gemini")) return "partial";
+  return e.includes("failed") ? "failed" : "local";
+}
+const ENGINE_LABEL = { ai: "AI-scored", partial: "AI-scored (partly)", failed: "AI unavailable — local scores",
+  local: "Local scoring", mixed: "Mixed" };
 
 let toastTimer;
 function toast(msg, isError = false) {
@@ -548,7 +563,8 @@ function renderProfile(editing = false) {
     h("div", {},
       h("div", { class: "row" }, h("h2", { style: "margin:0" }, p.candidate_name || "Your profile"),
         h("span", { class: "muted small" }, facts),
-        h("span", { class: "chip" + (p.analysis_engine === "gemini" ? " accent" : "") }, p.analysis_engine === "gemini" ? "AI-parsed" : p.analysis_engine)),
+        h("span", { class: "chip" + (p.analysis_engine === "gemini" ? " accent" : "") }, p.analysis_engine === "gemini" ? "AI-parsed"
+          : p.analysis_engine.includes("failed") ? "Read without AI (AI unavailable)" : "Read without AI")),
       p.summary ? h("p", { class: "muted", style: "margin:6px 0" }, p.summary) : null,
       h("div", { class: "skills" }, h("span", { class: "small muted" }, "Roles:"), p.target_roles.map(r => h("span", { class: "chip accent" }, r))),
       h("div", { class: "skills" }, h("span", { class: "small muted" }, "Searches:"), p.search_queries.map(q => h("span", { class: "chip" }, q))),
@@ -685,8 +701,8 @@ function renderResults() {
       h("span", {}, h("b", {}, r.total_returned), " matches"),
       h("span", { class: "chip good" }, `${r.new_count} new`),
       h("span", { class: "muted small" }, `from ${r.total_fetched} fetched · ${r.duplicates_merged} duplicates merged`),
-      h("span", { class: "chip" + (r.scoring_engine === "gemini" ? " accent" : r.scoring_engine.includes("failed") ? " warn" : "") },
-        r.scoring_engine === "gemini" ? "AI-scored" : r.scoring_engine.startsWith("gemini") ? "AI-scored (partly)" : r.scoring_engine.includes("failed") ? "AI scoring failed — local scores" : "Local scoring"),
+      h("span", { class: "chip" + ({ ai: " accent", failed: " warn" }[engineKind(r.scoring_engine)] || "") },
+        ENGINE_LABEL[engineKind(r.scoring_engine)]),
       when ? h("span", { class: "muted small" }, `${when.trigger === "scheduled" ? "Daily search" : "Search"} · ${fmtDateTime(when.created_at)}`) : null,
       h("span", { class: "grow" }),
       r.search_id ? h("a", { class: "btn sm", href: `/api/searches/${encodeURIComponent(r.search_id)}/export?format=xlsx` }, "Export Excel") : null,
@@ -738,7 +754,7 @@ function jobCard(j) {
     ...(j.alt_links || []).map(l => h("a", { href: l.url, target: "_blank", rel: "noopener" }, SOURCE_LABEL[l.source] || l.source))];
   const linkList = sourceLinks.flatMap((a, i) => i ? [", ", a] : [a]);
   return h("article", { class: "job", "data-key": j.key },
-    h("div", { class: "score " + cls, title: `Scored by ${j.scoring_engine}` }, h("div", {}, j.match_score, h("small", {}, j.scoring_engine === "gemini" ? "AI" : "local"))),
+    h("div", { class: "score " + cls, title: j.scoring_engine === "gemini" ? "Scored by AI" : "Scored locally (not checked by AI)" }, h("div", {}, j.match_score, h("small", {}, j.scoring_engine === "gemini" ? "AI" : "local"))),
     h("div", {},
       h("div", { class: "row", style: "gap:8px" },
         h("h3", {}, h("a", { href: j.url, target: "_blank", rel: "noopener" }, j.title)),
@@ -927,7 +943,7 @@ async function loadCompany(regenerate) {
       company: job.company, role: job.title, location: $("#s-location").value.trim() || "Chennai", regenerate } });
     if (job !== coJob) return;
     renderCompanyLinks(res.links);
-    if (!res.insight) return clear(body, h("p", { class: "muted" }, res.ai_error || "No AI summary available."));
+    if (!res.insight) return clear(body, h("p", { class: "muted" }, AI_ERROR[res.ai_error] || res.ai_error || "No AI summary available."));
     renderCompany(res.insight);
   } catch (e) { if (job === coJob) clear(body, h("p", { class: "muted" }, e.message)); }
   finally { $("#co-refresh").disabled = false; }
@@ -1207,7 +1223,8 @@ async function trGenerate(fmt, btn) {
       method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(d.resume) });
     if (!res.ok) {
       const err = await res.json().catch(() => ({}));
-      throw new Error((Array.isArray(err.detail) ? err.detail.map(x => x.msg).join("; ") : err.detail) || `Generate failed (${res.status})`);
+      const detail = Array.isArray(err.detail) ? err.detail.map(x => x.msg).join("; ") : err.detail;
+      throw new Error(AI_ERROR[detail] || detail || `Generate failed (${res.status})`);
     }
     const blob = await res.blob();
     const name = /filename="([^"]+)"/.exec(res.headers.get("Content-Disposition") || "")?.[1] || `resume.${fmt}`;
@@ -1279,7 +1296,7 @@ async function loadHistory() {
       h("td", {}, fmtDateTime(r.created_at)), h("td", {}, r.trigger === "scheduled" ? "Daily" : "Manual"),
       h("td", {}, r.location), h("td", { class: "small" }, r.queries.join(", ")), h("td", {}, r.total_returned),
       h("td", {}, r.new_count ? h("span", { class: "chip good" }, r.new_count) : "0"), h("td", {}, r.top_score),
-      h("td", { class: "small muted" }, r.scoring_engine))));
+      h("td", { class: "small muted" }, ENGINE_LABEL[engineKind(r.scoring_engine)]))));
 }
 async function openSearch(id) {
   try {
@@ -1309,7 +1326,8 @@ function renderSettings() {
         h("td", {}, src.needs_key ? h("span", { class: "chip " + (src.configured ? "good" : "warn") }, src.configured ? "configured" : "not set") : h("span", { class: "muted small" }, "not needed")),
         h("td", {}, left !== null ? `${left}${q?.reset_at ? ` · resets ${new Date(q.reset_at).toLocaleDateString()}` : ""}` : src.needs_key && src.configured ? h("span", { class: "muted small" }, "checked on next search") : "—"));
     }),
-    h("tr", {}, h("td", {}, "AI (scoring, letters, resumes)"), h("td", { class: "small muted" }, s.ai_providers || "GEMINI_API_KEY / ANTHROPIC_API_KEY"),
+    h("tr", {}, h("td", {}, "AI (scoring, letters, resumes)"), h("td", { class: "small muted" }, !s.gemini_configured ? "GEMINI_API_KEY / ANTHROPIC_API_KEY"
+        : s.ai_backup ? "Main AI, with a backup if it fails" : "One AI service (no backup)"),
       h("td", {}, h("span", { class: "chip " + (s.gemini_configured ? "good" : "warn") }, s.gemini_configured ? "configured" : "not set")), h("td", {}, "—")));
 }
 function renderScheduleState() {

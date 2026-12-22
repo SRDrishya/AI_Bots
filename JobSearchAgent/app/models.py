@@ -315,7 +315,7 @@ class CompanyInsightsResponse(BaseModel):
     company: str
     links: list[CompanyLink]
     insight: CompanyInsight | None = None
-    ai_error: str = ""                     # why there's no AI insight (links still work)
+    ai_error: str = ""                     # code (ai_unavailable / ai_not_configured): no AI insight, links still work
 
 
 class EmailAccount(BaseModel):

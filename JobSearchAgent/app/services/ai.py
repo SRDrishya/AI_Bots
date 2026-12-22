@@ -21,7 +21,19 @@ from app.services.gemini import GeminiError, GroundedText
 log = logging.getLogger(__name__)
 
 T = TypeVar("T", bound=BaseModel)
-AIError = GeminiError  # any provider failure; message is safe to show the user
+AIError = GeminiError  # any provider failure; the message is for the log, not the page
+
+# Codes the API returns instead of provider messages (the page holds the wording).
+AI_UNAVAILABLE = "ai_unavailable"        # quota, no credit, outage, bad reply...
+AI_NOT_CONFIGURED = "ai_not_configured"  # no AI key in .env
+
+
+class AINotConfigured(AIError):
+    """No AI provider has a key."""
+
+
+def error_code(exc: BaseException) -> str:
+    return AI_NOT_CONFIGURED if isinstance(exc, AINotConfigured) else AI_UNAVAILABLE
 
 NO_KEY_HINT = "a Gemini or Claude API key (GEMINI_API_KEY or ANTHROPIC_API_KEY in .env)"
 
@@ -51,7 +63,7 @@ async def _route(gemini_key: str, call_gemini, call_claude, fast: bool = False):
     env = get_env_settings()
     chain = providers(gemini_key)
     if not chain:
-        raise AIError(f"No AI provider configured — add {NO_KEY_HINT}")
+        raise AINotConfigured(f"No AI provider configured — add {NO_KEY_HINT}")
     errors: list[str] = []
     for provider in chain:
         try:
