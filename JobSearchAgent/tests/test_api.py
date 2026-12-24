@@ -166,6 +166,8 @@ def test_search_validation(client):
 def test_schedule_settings_and_run_now(client, store):
     r = client.put("/api/schedule", json={"run_time": "07:30", "location": "Chennai", "enabled": True})
     assert r.json()["settings"]["run_time"] == "07:30"
+    assert r.json()["settings"]["min_score"] == 60
+    assert client.put("/api/schedule", json={"min_score": 55}).json()["settings"]["min_score"] == 55
     assert client.put("/api/schedule", json={"run_time": "25:00"}).status_code in (400, 422)
 
     # No profile yet -> run is recorded as skipped.

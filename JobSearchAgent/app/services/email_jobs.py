@@ -19,6 +19,7 @@ import httpx
 import keyring
 from keyring.errors import KeyringError, PasswordDeleteError
 
+from app.config import get_env_settings
 from app.services.storage import Storage
 
 log = logging.getLogger(__name__)
@@ -201,6 +202,19 @@ def _safe_json(response: httpx.Response) -> dict[str, Any]:
 
 
 class EmailJobService:
+    @classmethod
+    def from_env(cls, store: Storage) -> "EmailJobService":
+        """Configured from .env (the OAuth client ids); used by the app and by `python -m app --run-due`."""
+        settings = get_env_settings()
+        return cls(
+            store,
+            google_client_id=settings.google_oauth_client_id,
+            google_client_secret=settings.google_oauth_client_secret,
+            microsoft_client_id=settings.microsoft_oauth_client_id,
+            microsoft_client_secret=settings.microsoft_oauth_client_secret,
+            redirect_base=settings.email_oauth_redirect_base,
+        )
+
     def __init__(
         self,
         storage: Storage,

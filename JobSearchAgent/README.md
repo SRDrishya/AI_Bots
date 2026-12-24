@@ -189,6 +189,16 @@ closing it (or pressing `Ctrl+C`) stops the server.
   miss a day. If the server was off for several days, it runs once (not once per missed day).
 - Change the time, location or turn it off on the **Schedule & sources** tab. **Run now** starts it
   immediately.
+- **Run it with the app closed (Windows):** run this once from the `JobSearchAgent` folder:
+
+  ```powershell
+  powershell -ExecutionPolicy Bypass -File scripts\install-daily-search.ps1
+  ```
+
+  Task Scheduler then runs `pythonw -m app --run-due` at login and every 15 minutes. It searches
+  only when the daily search is due, using the time on the Schedule & sources tab, then exits; other
+  runs take about a second. If the app is open as well, only one of them searches. Its log is
+  `data\logs\scheduled-search.log`. Remove it with the same command plus `-Uninstall`.
 - New jobs are marked **NEW**; past runs are listed on the *History* tab (click one to reopen it).
 - **See several days at once:** on the *Matches* tab, use **Show → Today / Last 3 / 7 / 14 days —
   combined**. All saved searches in that period (India calendar days) are merged into one list with

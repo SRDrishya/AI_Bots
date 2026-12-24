@@ -91,19 +91,12 @@ class ScheduleUpdate(BaseModel):
     location: str | None = None
     remote_only: bool | None = None
     max_results: int | None = None
+    min_score: int | None = None
 
 
 def create_app(storage: Storage | None = None, start_scheduler: bool = True) -> FastAPI:
     store = storage or get_storage()
-    settings = get_env_settings()
-    email_jobs = EmailJobService(
-        store,
-        google_client_id=settings.google_oauth_client_id,
-        google_client_secret=settings.google_oauth_client_secret,
-        microsoft_client_id=settings.microsoft_oauth_client_id,
-        microsoft_client_secret=settings.microsoft_oauth_client_secret,
-        redirect_base=settings.email_oauth_redirect_base,
-    )
+    email_jobs = EmailJobService.from_env(store)
     scheduler = SearchScheduler(store, email_scan=email_jobs.scan)
     background: set[asyncio.Task] = set()
 

@@ -6,8 +6,11 @@ closed / the laptop slept:
     due  <=>  enabled  and  a profile is saved  and
               no attempt since the most recent scheduled slot (HH:MM IST)
 
-A background task checks this every TICK_SECONDS. Settings and run state are
-persisted in data/schedule.json. India has no DST, so a fixed +05:30 offset is
+A background task checks this every TICK_SECONDS while the app runs; with the app
+closed, Windows Task Scheduler runs `python -m app --run-due` (scripts/
+install-daily-search.ps1), which applies the same rule once and exits. A lock file
+(data/schedule.lock) makes sure the two never search at the same time. Settings and
+run state are persisted in data/schedule.json. India has no DST, so a fixed +05:30 offset is
 exact and needs no tz database.
 """
 from __future__ import annotations
@@ -15,6 +18,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
+import os
 import re
 from collections.abc import Awaitable, Callable
 from datetime import datetime, time, timedelta, timezone
@@ -29,6 +33,8 @@ from app.services.storage import Storage
 log = logging.getLogger(__name__)
 
 TICK_SECONDS = 30.0
+LOCK_FILE = "schedule.lock"
+LOCK_STALE = timedelta(minutes=30)  # a run never takes this long: the holder crashed
 STARTUP_DELAY = 20.0  # let the server finish booting before a catch-up run
 
 
@@ -126,19 +132,55 @@ class SearchScheduler:
         self._save(settings=merged)
         return merged
 
+    # ------------------------------------------------------------------ cross-process lock
+    def _lock_path(self):
+        return self.storage.root / LOCK_FILE
+
+    def _lock_held(self) -> bool:
+        """Another process (the app, or the Task Scheduler run) is searching right now."""
+        try:
+            age = datetime.now().timestamp() - self._lock_path().stat().st_mtime
+        except FileNotFoundError:
+            return False
+        return age < LOCK_STALE.total_seconds()
+
+    @contextlib.contextmanager
+    def _file_lock(self):
+        """Yields True when this process may search, False when another one already is."""
+        path = self._lock_path()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        if path.exists() and not self._lock_held():
+            path.unlink(missing_ok=True)  # left behind by a crashed run
+        try:
+            fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+        except FileExistsError:
+            yield False
+            return
+        try:
+            os.write(fd, str(os.getpid()).encode())
+            os.close(fd)
+            yield True
+        finally:
+            path.unlink(missing_ok=True)
+
     def status(self) -> ScheduleStatus:
         s = self.settings()
         return ScheduleStatus(
             settings=s,
             state=self.state(),
-            running=self._lock.locked(),
+            running=self._lock.locked() or self._lock_held(),
             next_run_at=next_slot(self._clock(), s.run_time).isoformat(timespec="minutes") if s.enabled else "",
         )
 
     # ------------------------------------------------------------------ decision
     def is_due(self) -> bool:
+        if self._lock.locked() or self._lock_held():
+            return False
+        return self._due()
+
+    def _due(self) -> bool:
         s = self.settings()
-        if not s.enabled or self._lock.locked():
+        if not s.enabled:
             return False
         if self.storage.load_profile() is None:  # wait for a resume; then catch up right away
             return False
@@ -147,40 +189,51 @@ class SearchScheduler:
         return not last or datetime.fromisoformat(last) < slot
 
     # ------------------------------------------------------------------ running
-    async def run_now(self, trigger: str = "scheduled") -> ScheduleState:
-        """Run the scheduled search immediately (also used by the 'Run now' button)."""
+    async def run_now(self, trigger: str = "scheduled", only_if_due: bool = False) -> ScheduleState | None:
+        """Run the scheduled search immediately (also used by the 'Run now' button).
+        only_if_due: re-check under the lock and return None if no search is due (another
+        process may have just run it)."""
+        busy = self.state().model_copy(update={"last_message": "A scheduled search is already running"})
         if self._lock.locked():
-            return self.state().model_copy(update={"last_message": "A scheduled search is already running"})
+            return None if only_if_due else busy
         async with self._lock:
-            settings = self.settings()
-            profile = self.storage.load_profile()
-            if profile is None:  # not an attempt: today's search still runs once a resume exists
-                state = self.state().model_copy(update={"last_status": "skipped",
-                                                        "last_message": "No resume profile saved yet"})
-                self._save(state=state)
-                return state
-            state = ScheduleState(last_attempt_at=self._clock().isoformat(timespec="seconds"))
-            self._save(state=state)  # record the attempt first: a crash mustn't cause a retry storm
-            request = SearchRequest(profile=profile, location=settings.location,
-                                    remote_only=settings.remote_only, max_results=settings.max_results,
-                                    min_score=settings.min_score)
-            try:
-                response = await self._run(request, storage=self.storage, trigger="scheduled")
-            except Exception as exc:
-                log.exception("Scheduled search failed")
-                state.last_status, state.last_message = "error", str(exc)[:300] or type(exc).__name__
-            else:
-                state.last_status = "ok"
-                state.last_search_id = response.search_id
-                state.last_new_count = response.new_count
-                state.last_total = response.total_returned
-                state.last_message = (f"{response.new_count} new of {response.total_returned} matches"
-                                      + (f" ({trigger})" if trigger != "scheduled" else "")
-                                      + (f" · {response.email_notice}" if response.email_notice else ""))
-                log.info("Scheduled search: %s", state.last_message)
-            state.last_email_message = await self._scan_emails()
+            with self._file_lock() as mine:
+                if not mine:
+                    return None if only_if_due else busy
+                if only_if_due and not self._due():
+                    return None
+                return await self._run_locked(trigger)
+
+    async def _run_locked(self, trigger: str) -> ScheduleState:
+        settings = self.settings()
+        profile = self.storage.load_profile()
+        if profile is None:  # not an attempt: today's search still runs once a resume exists
+            state = self.state().model_copy(update={"last_status": "skipped",
+                                                    "last_message": "No resume profile saved yet"})
             self._save(state=state)
             return state
+        state = ScheduleState(last_attempt_at=self._clock().isoformat(timespec="seconds"))
+        self._save(state=state)  # record the attempt first: a crash mustn't cause a retry storm
+        request = SearchRequest(profile=profile, location=settings.location,
+                                remote_only=settings.remote_only, max_results=settings.max_results,
+                                min_score=settings.min_score)
+        try:
+            response = await self._run(request, storage=self.storage, trigger="scheduled")
+        except Exception as exc:
+            log.exception("Scheduled search failed")
+            state.last_status, state.last_message = "error", str(exc)[:300] or type(exc).__name__
+        else:
+            state.last_status = "ok"
+            state.last_search_id = response.search_id
+            state.last_new_count = response.new_count
+            state.last_total = response.total_returned
+            state.last_message = (f"{response.new_count} new of {response.total_returned} matches"
+                                  + (f" ({trigger})" if trigger != "scheduled" else "")
+                                  + (f" · {response.email_notice}" if response.email_notice else ""))
+            log.info("Scheduled search: %s", state.last_message)
+        state.last_email_message = await self._scan_emails()
+        self._save(state=state)
+        return state
 
     async def _scan_emails(self) -> str:
         """Pick up job emails received since the previous scan; never fails the daily run."""
@@ -202,7 +255,7 @@ class SearchScheduler:
         while True:
             try:
                 if self.is_due():
-                    await self.run_now()
+                    await self.run_now(only_if_due=True)
             except Exception:  # never let the loop die
                 log.exception("Scheduler tick failed")
             await asyncio.sleep(TICK_SECONDS)
