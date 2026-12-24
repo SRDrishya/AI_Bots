@@ -190,7 +190,7 @@ async def test_gemini_total_failure_falls_back(monkeypatch):
 
     monkeypatch.setattr(scoring, "generate_json", boom)
     result = await score_jobs([GOOD, BAD], PROFILE, gemini_api_key="k", gemini_model="m")
-    assert result.engine == "local (gemini failed: Gemini quota / rate limit reached)"
+    assert result.engine == "local_ai_failed"  # details only in the log
     assert [j.scoring_engine for j in result.jobs] == ["local", "local"]
 
 
@@ -208,7 +208,7 @@ async def test_gemini_partial_failure(monkeypatch):
     monkeypatch.setattr(scoring, "generate_json", flaky)
     jobs = [job(f"Data Engineer {i}", "Python") for i in range(15)]
     result = await score_jobs(jobs, PROFILE, gemini_api_key="k", gemini_model="m", top_n=15)
-    assert result.engine == "gemini (partial: Gemini timed out)"
+    assert result.engine == "gemini_partial"
     assert sum(j.scoring_engine == "gemini" for j in result.jobs) == 10
 
 
@@ -256,7 +256,7 @@ async def test_saved_scores_survive_ai_outage(monkeypatch, tmp_path):
     monkeypatch.setattr(scoring, "generate_json", boom)
     result = await score_jobs([job("Data Engineer", "Python"), job("Analytics Engineer", "SQL")], PROFILE,
                               gemini_api_key="k", gemini_model="m", cache=store.ai_score_cache(fp))
-    assert result.engine == "gemini (partial: Gemini quota / rate limit reached)"
+    assert result.engine == "gemini_partial"
     assert {j.title: j.scoring_engine for j in result.jobs} == {"Data Engineer": "gemini",
                                                                "Analytics Engineer": "local"}
     # Saved scores still apply with no AI key at all.

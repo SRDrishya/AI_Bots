@@ -360,6 +360,6 @@ async def analyze_text(
         ai = await analyze_gemini(text, gemini_api_key, gemini_model)
     except Exception as exc:  # network, quota, bad key, schema drift -> degrade gracefully
         log.warning("Gemini resume analysis failed, using local analysis: %s", exc)
-        local.analysis_engine = "local (gemini failed)"
+        local.analysis_engine = "local_ai_failed"
         return local
     return _merge(local, ai)

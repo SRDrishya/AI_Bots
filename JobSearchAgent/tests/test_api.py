@@ -50,6 +50,15 @@ def test_status_without_keys(client):
     assert by_name["himalayas"] == {"name": "himalayas", "needs_key": False, "configured": True}
     assert by_name["jsearch"]["needs_key"] and not by_name["jsearch"]["configured"]
     assert s["schedule"]["settings"]["run_time"] == "08:00"
+    assert s["ai_backup"] is False and "ai_providers" not in s   # no AI model names on the page
+
+
+def test_status_says_backup_without_naming_models(client, monkeypatch):
+    monkeypatch.setenv("GEMINI_API_KEY", "g")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "a")
+    s = client.get("/api/status").json()
+    assert s["gemini_configured"] is True and s["ai_backup"] is True
+    assert "claude" not in str({k: v for k, v in s.items() if k != "gemini_model"}).lower()
 
 
 def test_email_routes_are_read_only_and_require_oauth_configuration(client, monkeypatch):
@@ -157,6 +166,8 @@ def test_search_validation(client):
 def test_schedule_settings_and_run_now(client, store):
     r = client.put("/api/schedule", json={"run_time": "07:30", "location": "Chennai", "enabled": True})
     assert r.json()["settings"]["run_time"] == "07:30"
+    assert r.json()["settings"]["min_score"] == 60
+    assert client.put("/api/schedule", json={"min_score": 55}).json()["settings"]["min_score"] == 55
     assert client.put("/api/schedule", json={"run_time": "25:00"}).status_code in (400, 422)
 
     # No profile yet -> run is recorded as skipped.
@@ -219,7 +230,7 @@ def test_application_kit(client, monkeypatch):
 
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
     r = client.post("/api/application-kit", json={"job": job})
-    assert r.status_code == 400 and "Gemini" in r.json()["detail"]
+    assert r.status_code == 400 and r.json()["detail"] == "ai_not_configured"
 
     monkeypatch.setenv("GEMINI_API_KEY", "test-key")
     assert client.post("/api/application-kit", json={"job": job}).status_code == 400  # no resume yet
@@ -249,7 +260,7 @@ def test_application_kit(client, monkeypatch):
     assert warm["tone"] == "warm" and len(calls) == 3  # different tone -> new letter
 
     err = client.post("/api/application-kit", json={"job": job, "tone": "concise"})
-    assert err.status_code == 502 and "quota" in err.json()["detail"]
+    assert err.status_code == 502 and err.json()["detail"] == "ai_unavailable"  # provider text stays in the log
 
 
 # ------------------------------------------------------------------ resume kept locally, analysed once
@@ -314,7 +325,7 @@ def test_company_endpoints(client, monkeypatch):
     body = {"company": "Zoho", "role": "Data Engineer"}
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
     no_key = client.post("/api/company/insights", json=body).json()
-    assert no_key["insight"] is None and "GEMINI_API_KEY" in no_key["ai_error"] and len(no_key["links"]) == 5
+    assert no_key["insight"] is None and no_key["ai_error"] == "ai_not_configured" and len(no_key["links"]) == 5
 
     monkeypatch.setenv("GEMINI_API_KEY", "k")
     calls = []
@@ -334,7 +345,7 @@ def test_company_endpoints(client, monkeypatch):
 
     broken = client.post("/api/company/insights", json={"company": "Broken"})
     assert broken.status_code == 200  # AI failure never breaks the dialog
-    assert broken.json()["insight"] is None and "overloaded" in broken.json()["ai_error"]
+    assert broken.json()["insight"] is None and broken.json()["ai_error"] == "ai_unavailable"
     assert broken.json()["links"]
 
 
@@ -393,3 +404,52 @@ def test_company_check(client, monkeypatch):
     assert ok == {"board": {"provider": "lever", "slug": "acme", "label": "", "enabled": True}, "job_count": 7}
     bad = client.post("/api/companies/check", json={"url": "https://example.com/careers"})
     assert bad.status_code == 422 and bad.json()["detail"] == "unsupported_link"
+
+
+def test_job_card_offers_its_company_board():
+    from app.models import JobLink, ScoredJob, board_label
+
+    base = dict(id="x", title="Software Engineer", source="jsearch", match_score=70)
+    wd = ScoredJob(**base, company="IND002 Thomson Reuters International Services Private Limited",
+                   url="https://thomsonreuters.wd5.myworkdayjobs.com/en-US/External_Career_Site/job/Chennai/SE_123")
+    assert wd.company_board.model_dump() == {"provider": "workday", "slug": "thomsonreuters.wd5/External_Career_Site",
+                                             "label": "Thomson Reuters International Services", "enabled": True}
+    # Found through a merged duplicate's link too.
+    merged = ScoredJob(**base, company="JumpCloud", url="https://jsearch.example/1",
+                       alt_links=[JobLink(source="lever", url="https://jobs.lever.co/jumpcloud/abc-123")])
+    assert (merged.company_board.provider, merged.company_board.slug) == ("lever", "jumpcloud")
+    assert ScoredJob(**base, company="Acme", url="https://acme.example/careers/1").company_board is None
+    assert ScoredJob(**base, company="Acme", url="").model_dump()["company_board"] is None
+
+    assert board_label("RELX India (Pvt) Ltd RX div Company") == "RELX India"
+    assert board_label("3M India Ltd") == "3M India"
+    assert board_label("5100 Kyndryl Solutions Private Limited") == "Kyndryl Solutions"
+
+
+def test_watch_company_from_a_job_card(client, monkeypatch):
+    import app.main as main_mod
+
+    checked = []
+
+    async def count(board, _client):
+        checked.append(board.slug)
+        if board.slug == "gone":
+            raise RuntimeError("404")
+        return 12
+
+    monkeypatch.setattr(main_mod, "count_board_jobs", count)
+    client.put("/api/companies", json=[{"provider": "lever", "slug": "acme", "label": "Acme"}])
+
+    res = client.post("/api/companies/watch", json={"provider": "lever", "slug": "jumpcloud", "label": "JumpCloud"})
+    body = res.json()
+    assert body["added"] is True and body["job_count"] == 12
+    assert [b["slug"] for b in body["companies"]] == ["acme", "jumpcloud"]
+    assert [b["slug"] for b in client.get("/api/companies").json()] == ["acme", "jumpcloud"]
+
+    again = client.post("/api/companies/watch", json={"provider": "lever", "slug": "JumpCloud"}).json()
+    assert again["added"] is False and len(again["companies"]) == 2
+    assert checked == ["jumpcloud"]                                  # no board check for one already watched
+
+    bad = client.post("/api/companies/watch", json={"provider": "lever", "slug": "gone"})
+    assert bad.status_code == 422 and bad.json()["detail"] == "unreachable"
+    assert len(client.get("/api/companies").json()) == 2

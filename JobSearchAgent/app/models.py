@@ -79,6 +79,12 @@ class CompanyCheckResult(BaseModel):
     job_count: int
 
 
+class CompanyWatchResult(BaseModel):
+    added: bool                       # False: the board was already on the list (job_count then 0)
+    job_count: int
+    companies: list[ATSBoardConfig]   # the whole watch list after the change
+
+
 class ApiKeysInput(BaseModel):
     gemini_api_key: str = ""
     gemini_model: str = ""
@@ -115,6 +121,19 @@ class JobListing(BaseModel):
 TrackingStatus = Literal["saved", "applied", "interviewing", "offer", "rejected", "dismissed"]
 
 
+_LEGAL_WORD = re.compile(r"\b(private|pvt|ltd|limited|inc|llc|llp|corp|corporation|gmbh|plc)\b\.?", re.I)
+
+
+def board_label(company: str) -> str:
+    """Short company name for the watch list: "IND002 Thomson Reuters ... Private Limited"
+    -> "Thomson Reuters ...", "RELX India (Pvt) Ltd RX div" -> "RELX India"."""
+    name = re.sub(r"\([^)]*\)", " ", company)
+    name = re.sub(r"^\s*[A-Za-z]{0,4}\d{3,}\s+", "", name)  # Workday entity code, e.g. "IND002", "5100" (not "3M")
+    if (m := _LEGAL_WORD.search(name)) and name[:m.start()].strip():
+        name = name[:m.start()]
+    return re.sub(r"\s{2,}", " ", name).strip(" ,.-")[:120] or company.strip()[:120]
+
+
 class ScoredJob(JobListing):
     match_score: int = Field(ge=0, le=100)
     matched_skills: list[str] = Field(default_factory=list)
@@ -137,6 +156,15 @@ class ScoredJob(JobListing):
     @property
     def title_skills(self) -> list[str]:
         return title_skills(self.title)
+
+    @computed_field  # the company's careers board this job links to, for "Watch company"
+    @property
+    def company_board(self) -> ATSBoardConfig | None:
+        from app.sources.ats import board_from_url  # sources import models: avoid a cycle
+        for url in [self.url, *(link.url for link in self.alt_links)]:
+            if url and (board := board_from_url(url)):
+                return board.model_copy(update={"label": board_label(self.company)})
+        return None
 
 
 class StatusChange(BaseModel):
@@ -287,7 +315,7 @@ class CompanyInsightsResponse(BaseModel):
     company: str
     links: list[CompanyLink]
     insight: CompanyInsight | None = None
-    ai_error: str = ""                     # why there's no AI insight (links still work)
+    ai_error: str = ""                     # code (ai_unavailable / ai_not_configured): no AI insight, links still work
 
 
 class EmailAccount(BaseModel):

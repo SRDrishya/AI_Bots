@@ -158,3 +158,53 @@ async def test_daily_run_also_checks_new_job_emails(store):
     state = await s.run_now()
     assert scans == [1] and state.last_status == "error"
     assert state.last_email_message == "4 new job emails"
+
+
+# ------------------------------------------------------------------ app closed: Task Scheduler runs
+async def test_background_run_only_when_due(store):
+    clock, calls = Clock("2026-11-22T03:00:00+00:00"), []
+    s = make(store, clock, calls)
+    first = await s.run_now(only_if_due=True)
+    assert first.last_status == "ok" and len(calls) == 1
+    assert await s.run_now(only_if_due=True) is None      # already ran for today's slot
+    assert len(calls) == 1
+
+
+async def test_app_and_background_run_never_search_together(store):
+    """Two processes = two schedulers on the same data folder (the app, and `--run-due`)."""
+    clock, calls = Clock("2026-11-22T03:00:00+00:00"), []
+    app_side, task_side = make(store, clock, calls, delay=0.05), make(store, clock, calls)
+
+    running = asyncio.create_task(app_side.run_now(only_if_due=True))
+    await asyncio.sleep(0.01)                                # app is mid-search: lock file held
+    assert task_side.status().running and not task_side.is_due()
+    assert await task_side.run_now(only_if_due=True) is None
+    busy = await task_side.run_now("run now")                # "Run now" button in another process
+    assert busy.last_message == "A scheduled search is already running"
+    await running
+    assert len(calls) == 1 and not (store.root / sched_mod.LOCK_FILE).exists()
+    # The task fired just as the app finished: re-checked under the lock, nothing to do.
+    assert await task_side.run_now(only_if_due=True) is None and len(calls) == 1
+
+
+async def test_stale_lock_from_a_crash_is_ignored(store):
+    import os, time
+    lock = store.root / sched_mod.LOCK_FILE
+    lock.write_text("12345")
+    old = time.time() - sched_mod.LOCK_STALE.total_seconds() - 60
+    os.utime(lock, (old, old))
+    clock, calls = Clock("2026-11-22T03:00:00+00:00"), []
+    s = make(store, clock, calls)
+    assert s.is_due() and not s.status().running
+    assert (await s.run_now(only_if_due=True)).last_status == "ok" and len(calls) == 1
+
+
+def test_run_due_command(store):
+    import app.__main__ as cli
+
+    calls = []
+    s = make(store, Clock("2026-11-22T03:00:00+00:00"), calls)
+    assert cli.run_due(s) == 0 and len(calls) == 1
+    assert cli.run_due(s) == 0 and len(calls) == 1          # second call the same day: nothing due
+    assert cli.run_due(make(store, Clock("2026-11-23T03:00:00+00:00"), calls, fail=True)) == 1  # failure -> exit 1
+    assert (store.root / "logs" / "scheduled-search.log").exists()

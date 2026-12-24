@@ -35,6 +35,20 @@ def _date(iso: str) -> str:
         return iso
 
 
+def engine_label(engine: str) -> str:
+    """Scoring code -> words for the file. Also reads searches saved before the codes,
+    whose text held provider error messages ("local (gemini failed: ...)")."""
+    if engine == "gemini":
+        return "AI"
+    if engine == "mixed":
+        return "Mixed"
+    if engine.startswith("gemini"):
+        return "AI (partly)"
+    if "failed" in engine:
+        return "Local (AI unavailable)"
+    return "Local"
+
+
 # (header, width, getter)
 JOB_COLUMNS = [
     ("Score", 8, lambda j: j.match_score),
@@ -55,7 +69,7 @@ JOB_COLUMNS = [
     ("Apply link", 40, lambda j: j.url),
     ("Other links", 40, lambda j: " | ".join(link.url for link in j.alt_links)),
     ("Source", 11, lambda j: j.source),
-    ("Scored by", 10, lambda j: j.scoring_engine),
+    ("Scored by", 10, lambda j: engine_label(j.scoring_engine)),
 ]
 TRACKER_COLUMNS = [
     ("Status", 12, lambda t: t.status),

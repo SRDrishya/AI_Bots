@@ -119,7 +119,7 @@ JOB = {"id": "jsearch:1", "title": "Data Engineer", "company": "Zoho", "url": "h
 
 def test_tailored_resume_flow(client, monkeypatch):
     r = client.post("/api/tailored-resume", json={"job": JOB})
-    assert r.status_code == 400 and "Gemini" in r.json()["detail"]
+    assert r.status_code == 400 and r.json()["detail"] == "ai_not_configured"
 
     monkeypatch.setenv("GEMINI_API_KEY", "test-key")
     assert client.post("/api/tailored-resume", json={"job": JOB}).status_code == 400  # no resume yet
