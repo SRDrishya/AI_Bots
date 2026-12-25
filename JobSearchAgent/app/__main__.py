@@ -28,6 +28,8 @@ def run_due(scheduler=None) -> int:
     if sys.stderr is not None:  # pythonw.exe has no console
         handlers.append(logging.StreamHandler())
     logging.basicConfig(level=logging.INFO, format=LOG_FORMAT, handlers=handlers)
+    for noisy in ("httpx", "google_genai"):  # one line per web request (Gmail message ids...): keep the log readable
+        logging.getLogger(noisy).setLevel(logging.WARNING)
     log = logging.getLogger("app.run_due")
 
     try:
