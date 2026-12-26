@@ -138,6 +138,12 @@ def test_search_history_and_tracker_flow(client):
     assert client.get("/api/searches/nope").status_code == 404
 
     tracked = client.post("/api/tracker", json={"job": job, "status": "applied"}).json()
+    assert tracked["follow_up"] is None and client.get("/api/status").json()["follow_up_due"] == 0
+    key = tracked["key"]
+    bad = client.patch(f"/api/tracker/{key}", json={"interview_at": "next tuesday"})
+    assert bad.status_code == 422
+    ok = client.patch(f"/api/tracker/{key}", json={"interview_at": "2027-01-05T10:30", "followed_up": True}).json()
+    assert ok["interview_at"] == "2027-01-05T10:30" and ok["followed_up_at"]
     key = tracked["key"]
     assert client.get("/api/tracker").json()[0]["status"] == "applied"
     assert client.get("/api/tracker?status=saved").json() == []

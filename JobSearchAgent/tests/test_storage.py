@@ -334,3 +334,49 @@ def test_combine_last_three_days(store, monkeypatch):
 def test_combine_with_no_searches(store):
     c = store.combine_searches(7)
     assert c.searches == [] and c.response.jobs == [] and c.duplicates_removed == 0
+
+
+# ------------------------------------------------------------------ follow-up reminders
+def _tracked(status, began, **kw):
+    from app.models import StatusChange, TrackedJob
+    return TrackedJob(key="k", job=sjob(), status=status, created_at=began, updated_at=began,
+                      history=[StatusChange(status=status, at=began)], **kw)
+
+
+def test_follow_up_rules():
+    from datetime import datetime, timezone
+    now = datetime(2026, 12, 26, 6, 0, tzinfo=timezone.utc)
+
+    assert _tracked("applied", "2026-12-17T06:00:00+00:00").follow_up_state(now) is None      # 9 days
+    due = _tracked("applied", "2026-12-16T06:00:00+00:00").follow_up_state(now)                # 10 days
+    assert (due.reason, due.days) == ("applied", 10)
+    # Following up restarts the wait.
+    assert _tracked("applied", "2026-11-30T06:00:00+00:00",
+                    followed_up_at="2026-12-20T06:00:00+00:00").follow_up_state(now) is None
+    again = _tracked("applied", "2026-11-30T06:00:00+00:00", followed_up_at="2026-12-10T06:00:00+00:00")
+    assert (again.follow_up_state(now).reason, again.follow_up_state(now).days) == ("followed_up", 16)
+
+    # Interviewing: never due before the interview; 7 days after it.
+    ahead = _tracked("interviewing", "2026-12-01T06:00:00+00:00", interview_at="2026-12-29T10:30")
+    assert ahead.follow_up_state(now) is None
+    after = _tracked("interviewing", "2026-12-01T06:00:00+00:00", interview_at="2026-12-19T10:30")  # IST
+    assert (after.follow_up_state(now).reason, after.follow_up_state(now).days) == ("interviewed", 7)
+    assert _tracked("interviewing", "2026-12-01T06:00:00+00:00",
+                    interview_at="2026-12-20T10:30").follow_up_state(now) is None               # 6 days
+    no_date = _tracked("interviewing", "2026-12-15T06:00:00+00:00").follow_up_state(now)
+    assert (no_date.reason, no_date.days) == ("interviewing", 11)
+
+    for status in ("saved", "offer", "rejected", "dismissed"):
+        assert _tracked(status, "2026-10-01T06:00:00+00:00").follow_up_state(now) is None
+
+
+def test_follow_up_fields_saved(store):
+    job = sjob()
+    store.track(job, "applied")
+    key = job_key(job)
+    item = store.update_tracked(key, status="interviewing", interview_at="2027-01-05T10:30")
+    assert item.interview_at == "2027-01-05T10:30" and item.follow_up is None
+    item = store.update_tracked(key, followed_up=True)
+    assert item.followed_up_at and item.interview_at == "2027-01-05T10:30"     # untouched fields kept
+    assert store.update_tracked(key, interview_at="").interview_at == ""       # "" clears it
+    assert store.follow_up_count() == 0

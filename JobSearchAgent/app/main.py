@@ -83,6 +83,7 @@ class AppStatus(BaseModel):
     quota: dict
     schedule: ScheduleStatus
     tracker: dict[str, int]
+    follow_up_due: int = 0  # applications waiting long enough for a follow-up
 
 
 class ScheduleUpdate(BaseModel):
@@ -136,6 +137,7 @@ def create_app(storage: Storage | None = None, start_scheduler: bool = True) -> 
             quota=QuotaTracker(store).snapshot(),
             schedule=scheduler.status(),
             tracker=store.tracker_stats(),
+            follow_up_due=store.follow_up_count(),
         )
 
     # ------------------------------------------------------------------ email job opportunities
@@ -375,7 +377,8 @@ def create_app(storage: Storage | None = None, start_scheduler: bool = True) -> 
     @app.patch("/api/tracker/{key}", response_model=TrackedJob)
     def update_tracked(key: str, body: TrackUpdateRequest) -> TrackedJob:
         try:
-            return store.update_tracked(key, status=body.status, notes=body.notes)
+            return store.update_tracked(key, status=body.status, notes=body.notes,
+                                        interview_at=body.interview_at, followed_up=body.followed_up)
         except KeyError as exc:
             raise HTTPException(status_code=404, detail="Job is not tracked") from exc
 

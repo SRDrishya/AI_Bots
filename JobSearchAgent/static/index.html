@@ -505,6 +505,9 @@ function renderHeader() {
     const left = quotaLeft(src);
     if (left !== null) chips.push(h("span", { class: "chip " + (left < 15 ? "warn" : ""), title: "Free API calls left" }, `${SOURCE_LABEL[src]}: ${left} left`));
   }
+  if (s.follow_up_due) chips.push(h("button", { class: "chip warn", style: "cursor:pointer",
+    title: "Applications with no reply for a while", onclick: () => { state.trackerFilter = "follow_up"; showTab("tracker"); } },
+    `⏰ ${s.follow_up_due} to follow up`));
   if (!s.gemini_configured) chips.push(h("span", { class: "chip warn", title: "Add GEMINI_API_KEY or ANTHROPIC_API_KEY to .env for AI scoring" }, "AI scoring off"));
   clear($("#header-chips"), chips);
 }
@@ -1248,12 +1251,30 @@ async function loadTracker() {
   const [items] = await Promise.all([api("/api/tracker"), loadTailoredIndex()]);
   const counts = Object.fromEntries(STATUSES.map(s => [s, items.filter(i => i.status === s).length]));
   const filters = [["active", "Active", items.filter(i => !["rejected", "dismissed"].includes(i.status)).length],
+    ["follow_up", "⏰ Follow up", items.filter(i => i.follow_up).length],
     ...STATUSES.map(s => [s, STATUS_LABEL[s], counts[s]])];
   clear($("#tracker-filters"), filters.map(([k, label, n]) => h("button", {
     class: "btn sm" + (state.trackerFilter === k ? " on" : ""), onclick: () => { state.trackerFilter = k; loadTracker(); } }, `${label} ${n}`)));
-  const shown = items.filter(i => state.trackerFilter === "active" ? !["rejected", "dismissed"].includes(i.status) : i.status === state.trackerFilter);
+  const shown = items.filter(i => state.trackerFilter === "active" ? !["rejected", "dismissed"].includes(i.status)
+    : state.trackerFilter === "follow_up" ? i.follow_up : i.status === state.trackerFilter);
   clear($("#tracker-list"), shown.length ? shown.map(trackerItem) : h("div", { class: "empty" },
     items.length ? "Nothing here." : "Nothing tracked yet — use Save / Applied on the Matches tab."));
+}
+
+// Follow-up codes from the server -> words.
+const FOLLOW_UP_TEXT = { applied: "Applied", interviewing: "Moved to interviewing", interviewed: "Interviewed",
+  followed_up: "Last followed up" };
+const daysText = n => n === 1 ? "1 day ago" : `${n} days ago`;
+async function patchTracked(t, body, message) {
+  try { await api(`/api/tracker/${encodeURIComponent(t.key)}`, { method: "PATCH", body }); toast(message); loadTracker(); loadStatus(); }
+  catch (e) { toast(e.message, true); }
+}
+function interviewInfo(t) {
+  if (!t.interview_at) return null;
+  const when = new Date(t.interview_at + "+05:30"), days = Math.ceil((when - Date.now()) / 86400000);
+  const label = when.toLocaleString([], { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+  return h("span", { class: "chip" + (days >= 0 && days <= 2 ? " accent" : "") },
+    `🗓 Interview ${label}` + (days > 1 ? ` (in ${days} days)` : days === 1 ? " (tomorrow)" : days === 0 ? " (today)" : ""));
 }
 
 function trackerItem(t) {
@@ -1273,7 +1294,17 @@ function trackerItem(t) {
       h("div", { class: "row", style: "gap:8px" }, h("b", {}, h("a", { href: j.url, target: "_blank", rel: "noopener" }, j.title)),
         h("span", { class: "chip" }, `${j.match_score}`)),
       h("div", { class: "meta" }, h("span", {}, j.company), h("span", {}, j.location), j.salary ? h("span", {}, j.salary) : null),
-      h("div", { class: "small muted" }, t.history.map(c => `${STATUS_LABEL[c.status]} ${new Date(c.at).toLocaleDateString()}`).join(" → ")),
+      h("div", { class: "small muted" }, t.history.map(c => `${STATUS_LABEL[c.status]} ${new Date(c.at).toLocaleDateString()}`).join(" → "),
+        t.followed_up_at ? ` · followed up ${new Date(t.followed_up_at).toLocaleDateString()}` : ""),
+      (t.follow_up || t.interview_at) ? h("div", { class: "row", style: "gap:6px;margin-top:6px" },
+        t.follow_up ? h("span", { class: "chip warn" },
+          `⏰ Follow up: ${FOLLOW_UP_TEXT[t.follow_up.reason]} ${daysText(t.follow_up.days)}, no change since`) : null,
+        t.follow_up ? h("button", { class: "btn sm", title: "Restarts the wait before the next reminder",
+          onclick: () => patchTracked(t, { followed_up: true }, "Noted — next reminder in a while") }, "✓ Followed up today") : null,
+        interviewInfo(t)) : null,
+      (t.status === "interviewing" || t.interview_at) ? h("label", { class: "inline small", style: "margin-top:6px" }, "Interview: ",
+        h("input", { type: "datetime-local", value: t.interview_at || "", onchange: e =>
+          patchTracked(t, { interview_at: e.target.value }, e.target.value ? "Interview date saved" : "Interview date cleared") })) : null,
       h("div", { style: "margin-top:6px" }, notes)),
     h("div", { class: "row", style: "align-items:flex-start" }, select,
       h("button", { class: "btn sm", onclick: () => openKit(j) }, "✉ Cover letter"),
