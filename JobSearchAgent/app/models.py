@@ -1,8 +1,9 @@
 from __future__ import annotations
 
 import re
+from datetime import datetime, timedelta, timezone
 from typing import Literal
-from pydantic import BaseModel, Field, computed_field
+from pydantic import BaseModel, Field, computed_field, field_validator
 
 from app.services.skills import title_skills
 
@@ -172,6 +173,29 @@ class StatusChange(BaseModel):
     at: str
 
 
+FOLLOW_UP_AFTER_APPLYING = 10   # days with no change before an application needs a nudge
+FOLLOW_UP_AFTER_INTERVIEW = 7
+_IST = timezone(timedelta(hours=5, minutes=30))
+
+
+class FollowUp(BaseModel):
+    """An application waiting long enough for a follow-up. The page words it from these."""
+    reason: Literal["applied", "interviewing", "interviewed", "followed_up"]  # what `since` is
+    since: str                             # ISO time of that event
+    days: int                              # whole days since then
+
+
+def _when(iso: str) -> datetime | None:
+    """ISO time; one without a zone (the page's interview date) is India time."""
+    if not iso:
+        return None
+    try:
+        t = datetime.fromisoformat(iso)
+    except ValueError:
+        return None
+    return t if t.tzinfo else t.replace(tzinfo=_IST)
+
+
 class TrackedJob(BaseModel):
     key: str
     job: ScoredJob                         # snapshot when first tracked (kept even if the posting disappears)
@@ -180,6 +204,34 @@ class TrackedJob(BaseModel):
     created_at: str
     updated_at: str
     history: list[StatusChange] = Field(default_factory=list)
+    interview_at: str = ""                 # "YYYY-MM-DDTHH:MM", India time
+    followed_up_at: str = ""               # last time you chased this application
+
+    def follow_up_state(self, now: datetime | None = None) -> FollowUp | None:
+        """Due when an application has had no change for FOLLOW_UP_AFTER_APPLYING days, or
+        an interview (or the move to interviewing) was FOLLOW_UP_AFTER_INTERVIEW days ago.
+        Following up restarts the wait; an interview still ahead is never due."""
+        if self.status not in ("applied", "interviewing"):
+            return None
+        now = now or datetime.now(timezone.utc)
+        began = next((c.at for c in reversed(self.history) if c.status == self.status), self.updated_at)
+        events = {self.status: _when(began), "followed_up": _when(self.followed_up_at)}
+        wait = FOLLOW_UP_AFTER_APPLYING
+        if self.status == "interviewing":
+            wait = FOLLOW_UP_AFTER_INTERVIEW
+            interview = _when(self.interview_at)
+            if interview and interview > now:
+                return None
+            events["interviewed"] = interview
+        reason, since = max(((r, t) for r, t in events.items() if t), key=lambda e: e[1], default=(None, None))
+        if since is None or (now - since).days < wait:
+            return None
+        return FollowUp(reason=reason, since=since.isoformat(timespec="minutes"), days=(now - since).days)
+
+    @computed_field
+    @property
+    def follow_up(self) -> FollowUp | None:
+        return self.follow_up_state()
 
 
 class TrackJobRequest(BaseModel):
@@ -191,6 +243,18 @@ class TrackJobRequest(BaseModel):
 class TrackUpdateRequest(BaseModel):
     status: TrackingStatus | None = None
     notes: str | None = None
+    interview_at: str | None = None        # "YYYY-MM-DDTHH:MM" (India time); "" clears it
+    followed_up: bool = False              # True: you followed up today
+
+    @field_validator("interview_at")
+    @classmethod
+    def _interview_time(cls, v: str | None) -> str | None:
+        if v:
+            try:
+                datetime.fromisoformat(v)
+            except ValueError as exc:
+                raise ValueError("interview_at must be a date and time like 2027-01-05T10:30") from exc
+        return v
 
 
 class SearchSummary(BaseModel):

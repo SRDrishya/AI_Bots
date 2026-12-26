@@ -181,6 +181,9 @@ closing it (or pressing `Ctrl+C`) stops the server.
      data"); otherwise it's labelled **"AI estimate — not checked against live data"**.
    - **Export Excel / CSV** — download the results
 4. Use the *Tracker* tab to move applications through interviewing / offer / rejected and keep notes.
+   Applications with no change for 10 days (7 days after an interview) show **⏰ Follow up**, also
+   as a chip in the header; **Followed up today** restarts the wait. Jobs you are interviewing for
+   take an interview date.
 
 ## 6. The daily search
 

@@ -417,7 +417,8 @@ class Storage:
             self._write("tracker.json", tracker)
             return item
 
-    def update_tracked(self, key: str, status: TrackingStatus | None = None, notes: str | None = None) -> TrackedJob:
+    def update_tracked(self, key: str, status: TrackingStatus | None = None, notes: str | None = None,
+                       interview_at: str | None = None, followed_up: bool = False) -> TrackedJob:
         with self._lock:
             tracker = self._tracker()
             if key not in tracker:
@@ -430,6 +431,10 @@ class Storage:
                 item.history.append(StatusChange(status=status, at=now))
             if notes is not None:
                 item.notes = notes
+            if interview_at is not None:
+                item.interview_at = interview_at
+            if followed_up:
+                item.followed_up_at = now
             item.updated_at = now
             tracker[key] = item.model_dump()
             self._write("tracker.json", tracker)
@@ -457,6 +462,9 @@ class Storage:
             if status is None or item.status == status:
                 items.append(item)
         return sorted(items, key=lambda i: i.updated_at, reverse=True)
+
+    def follow_up_count(self) -> int:
+        return sum(item.follow_up is not None for item in self.list_tracked())
 
     def tracker_stats(self) -> dict[str, int]:
         counts: dict[str, int] = {}
