@@ -184,6 +184,10 @@ closing it (or pressing `Ctrl+C`) stops the server.
    Applications with no change for 10 days (7 days after an interview) show **⏰ Follow up**, also
    as a chip in the header; **Followed up today** restarts the wait. Jobs you are interviewing for
    take an interview date.
+5. The *This week* tab sums up the last 7 (or 14) days: new and strong-match jobs, the companies
+   with the most openings, the skills jobs keep asking for that your resume doesn't list
+   (**I have it** adds one to your profile, **Not my stack** skips jobs that ask only for it),
+   applications sent, replies and upcoming interviews.
 
 ## 6. The daily search
 

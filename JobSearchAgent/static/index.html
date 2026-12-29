@@ -91,6 +91,18 @@
              border-radius: 50%; animation: spin .8s linear infinite; vertical-align: -2px; }
   @keyframes spin { to { transform: rotate(360deg); } }
   .empty { text-align: center; padding: 30px; color: var(--muted); }
+  /* ---- weekly summary */
+  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; }
+  .tile { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; background: var(--bg); }
+  .tile b { display: block; font-size: 22px; line-height: 1.2; }
+  .tile.click { cursor: pointer; }
+  .tile.click:hover { border-color: var(--accent); }
+  .week-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(380px, 1fr)); gap: 16px; }
+  .week-cols > .panel { margin-bottom: 0; }
+  .wk-row { display: flex; gap: 10px; align-items: center; padding: 7px 0; border-top: 1px solid var(--line); }
+  .wk-row:first-of-type { border-top: 0; }
+  .bar-track { flex: 1; height: 8px; border-radius: 4px; background: var(--bg); min-width: 60px; }
+  .bar-fill { height: 100%; border-radius: 4px; background: var(--accent); }
   .email-card { border-top: 1px solid var(--line); padding: 12px 0; }
   a.btn { text-decoration: none; color: inherit; display: inline-block; }
   dialog { border: 1px solid var(--line); border-radius: 14px; background: var(--panel); color: var(--text);
@@ -149,6 +161,7 @@
       <button data-tab="matches" class="active">Matches</button>
       <button data-tab="tracker">Tracker <span id="tracker-count" class="muted"></span></button>
       <button data-tab="history">History</button>
+      <button data-tab="week">This week</button>
       <button data-tab="email">Email jobs</button>
       <button data-tab="settings">Schedule &amp; sources</button>
     </nav>
@@ -239,6 +252,27 @@
     <div class="panel">
       <h2>Search history <span class="muted small">(last 20 · click to open)</span></h2>
       <div style="overflow-x:auto"><table id="history-table"></table></div>
+    </div>
+  </section>
+
+  <!-- ============================ THIS WEEK ============================ -->
+  <section id="tab-week" class="hidden">
+    <div class="panel">
+      <div class="row" style="justify-content:space-between">
+        <h2 style="margin:0">Your week</h2>
+        <div class="row">
+          <span class="small muted" id="week-period"></span>
+          <select id="week-days"><option value="7">Last 7 days</option><option value="14">Last 14 days</option></select>
+        </div>
+      </div>
+      <div id="week-note"></div>
+      <div class="tiles" id="week-tiles" style="margin-top:12px"></div>
+    </div>
+    <div class="week-cols">
+      <div class="panel" id="week-jobs"></div>
+      <div class="panel" id="week-apps"></div>
+      <div class="panel" id="week-skills"></div>
+      <div class="panel" id="week-companies"></div>
     </div>
   </section>
 
@@ -475,6 +509,7 @@ function showTab(name) {
   $$("main > section").forEach(s => s.classList.toggle("hidden", s.id !== `tab-${name}`));
   if (name === "tracker") loadTracker();
   if (name === "history") loadHistory();
+  if (name === "week") loadWeek();
   if (name === "email") { loadEmailAccounts(); loadSavedEmailJobs(); }
   if (name === "settings") { renderSettings(); loadCompanies(); }
 }
@@ -1336,6 +1371,89 @@ async function openSearch(id) {
     showTab("matches"); renderResults();
   }
   catch (e) { toast(e.message, true); }
+}
+
+// ---------------------------------------------------------------- weekly summary
+$("#week-days").addEventListener("change", () => loadWeek());
+const shortDate = iso => new Date(iso).toLocaleDateString([], { day: "numeric", month: "short" });
+async function loadWeek() {
+  const days = Number($("#week-days").value);
+  clear($("#week-tiles"), h("div", { class: "muted" }, h("span", { class: "spinner" }), " Adding up your week…"));
+  let w;
+  try { w = await api(`/api/summary?days=${days}`); }
+  catch (e) { clear($("#week-tiles")); return toast(e.message, true); }
+  renderWeek(w);
+}
+function renderWeek(w) {
+  const openMatches = () => { showTab("matches"); loadCombined(w.days); };
+  const openTracker = filter => () => { state.trackerFilter = filter; showTab("tracker"); };
+  $("#week-period").textContent = `${shortDate(w.start)} – ${shortDate(w.end)} · ${w.searches} search${w.searches === 1 ? "" : "es"}`;
+  clear($("#week-note"), w.partial ? h("p", { class: "tr-note warn" },
+    "Only the last 20 searches are kept, so the oldest searches of this period are no longer counted.") : null);
+  const tile = (n, label, onclick, hint) => h("div", { class: "tile" + (onclick ? " click" : ""), onclick, title: hint || "" },
+    h("b", {}, n), h("span", { class: "small muted" }, label));
+  clear($("#week-tiles"),
+    tile(w.new_jobs, "new jobs", openMatches, `First seen in this period, out of ${w.jobs} jobs shown`),
+    tile(w.strong_matches, "strong matches (80+)", openMatches),
+    tile(w.applied.length, "applications sent", openTracker("applied")),
+    tile(w.replies.length, "replies", openTracker("active"), "Moved to interviewing, offer or rejected"),
+    tile(w.waiting, "waiting for a reply", openTracker("applied"), "All applications with no reply yet"),
+    tile(w.follow_up_due, "to follow up", openTracker("follow_up")));
+
+  clear($("#week-jobs"), h("h2", {}, "Best new jobs"),
+    w.top_new_jobs.length ? w.top_new_jobs.map(j => h("div", { class: "wk-row" },
+      h("span", { class: "chip " + (j.match_score >= 80 ? "good" : "accent") }, j.match_score),
+      h("div", { style: "flex:1;min-width:0" }, h("a", { href: j.url, target: "_blank", rel: "noopener" }, j.title),
+        h("div", { class: "small muted" }, [j.company, j.location].filter(Boolean).join(" · "))),
+      j.tracking_status ? h("span", { class: "chip accent" }, STATUS_LABEL[j.tracking_status]) : null))
+      : h("div", { class: "empty" }, "No new jobs in this period."),
+    w.jobs ? h("div", { class: "row", style: "margin-top:8px" },
+      h("button", { class: "btn sm", onclick: openMatches }, `See all ${w.jobs} jobs in Matches`)) : null);
+
+  const event = (e, what) => h("div", { class: "wk-row" },
+    h("span", { class: "small muted", style: "width:60px" }, shortDate(e.status === "interviewing" && e.at.length === 16 ? e.at + "+05:30" : e.at)),
+    h("div", { style: "flex:1;min-width:0" }, e.title, h("div", { class: "small muted" }, e.company)),
+    h("span", { class: "chip" + (e.status === "offer" || e.status === "interviewing" ? " good" : e.status === "rejected" ? " bad" : "") }, what || STATUS_LABEL[e.status]));
+  const appRows = [
+    ...w.interviews.map(e => event(e, "🗓 Interview " + new Date(e.at + "+05:30").toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }))),
+    ...w.replies.map(e => event(e)),
+    ...w.applied.map(e => event(e))];
+  clear($("#week-apps"), h("h2", {}, "Your applications"),
+    appRows.length ? appRows : h("div", { class: "empty" }, "No applications or replies in this period."),
+    h("div", { class: "small muted", style: "margin-top:8px" },
+      `Also ${w.saved} saved and ${w.dismissed} marked not interested in this period.`));
+
+  const top = Math.max(1, ...w.missing_skills.map(s => s.jobs));
+  clear($("#week-skills"), h("h2", {}, "Skills jobs keep asking for"),
+    h("p", { class: "small muted", style: "margin-top:-4px" },
+      `Missing from your resume, out of ${w.jobs} jobs. Add the ones you have; hide the ones you don't want.`),
+    w.missing_skills.length ? w.missing_skills.map(s => h("div", { class: "wk-row" },
+      h("span", { style: "width:110px" }, s.skill),
+      h("div", { class: "bar-track" }, h("div", { class: "bar-fill", style: `width:${Math.round(100 * s.jobs / top)}%` })),
+      h("span", { class: "small muted", style: "width:58px;text-align:right" }, `${s.jobs} job${s.jobs === 1 ? "" : "s"}`),
+      h("button", { class: "btn sm", title: "Add to your profile skills", onclick: () => addSkill(s.skill) }, "I have it"),
+      h("button", { class: "btn sm", title: "Skip jobs whose title asks only for this", onclick: () => avoidSkill(s.skill) }, "Not my stack")))
+      : h("div", { class: "empty" }, "No missing skills — nice."));
+
+  clear($("#week-companies"), h("h2", {}, "Companies with the most jobs"),
+    w.companies.length ? h("table", {},
+      h("tr", {}, ["Company", "Jobs", "New", "Best"].map(t => h("th", {}, t))),
+      w.companies.map(c => h("tr", {}, h("td", {}, c.company), h("td", {}, c.jobs),
+        h("td", {}, c.new ? h("span", { class: "chip good" }, c.new) : "0"), h("td", {}, c.best_score))))
+      : h("div", { class: "empty" }, "No jobs in this period."));
+}
+async function addSkill(skill) {
+  if (!state.profile) return toast("Upload your resume first", true);
+  try {
+    state.profile = await api("/api/profile", { method: "PUT", body: { ...state.profile, skills: [...state.profile.skills, skill] } });
+    renderProfile(); toast(`Added ${skill} to your skills — used from the next search`); loadWeek();
+  } catch (e) { toast(e.message, true); }
+}
+async function avoidSkill(skill) {
+  try {
+    state.profile = await api("/api/profile/avoid", { method: "POST", body: { add_skills: [skill] } });
+    renderProfile(); toast(`Rule saved — jobs asking only for ${skill} are skipped from the next search`); loadWeek();
+  } catch (e) { toast(e.message, true); }
 }
 
 // ---------------------------------------------------------------- settings
