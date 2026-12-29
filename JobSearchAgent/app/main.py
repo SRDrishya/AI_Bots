@@ -56,6 +56,7 @@ from app.services.resume import ResumeParseError, analyze_text, extract_text
 from app.services.scheduler import ScheduleStatus, SearchScheduler
 from app.services.search import run_search
 from app.services.storage import Storage, get_storage, job_key
+from app.services.summary import WeeklySummary, weekly_summary
 from app.services.tailor import TailoredStore, prepare_tailored, refresh, render as render_tailored
 from app.sources import SOURCES
 from app.sources.ats import count_board_jobs, discover_board
@@ -350,6 +351,11 @@ def create_app(storage: Storage | None = None, start_scheduler: bool = True) -> 
                 "Listings before de-dup": str(combined.total_listings),
                 "Duplicates removed": str(combined.duplicates_removed)}
         return _download(export.jobs_xlsx(jobs, store.load_profile(), meta), fmt, stem)
+
+    @app.get("/api/summary", response_model=WeeklySummary)
+    def summary(days: int = Query(7, ge=1, le=30)) -> WeeklySummary:
+        """The last `days` calendar days (IST): new jobs, companies, missing skills, applications."""
+        return weekly_summary(store, days)
 
     @app.get("/api/searches/latest", response_model=StoredSearch)
     def latest_search() -> StoredSearch:

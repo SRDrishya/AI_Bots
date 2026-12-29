@@ -459,3 +459,14 @@ def test_watch_company_from_a_job_card(client, monkeypatch):
     bad = client.post("/api/companies/watch", json={"provider": "lever", "slug": "gone"})
     assert bad.status_code == 422 and bad.json()["detail"] == "unreachable"
     assert len(client.get("/api/companies").json()) == 2
+
+
+def test_weekly_summary_endpoint(client):
+    client.post("/api/resume", files={"file": ("cv.txt", SAMPLE.encode(), "text/plain")})
+    assert client.post("/api/search", json={"location": "Chennai"}).status_code == 200
+    w = client.get("/api/summary").json()
+    assert w["days"] == 7 and w["searches"] == 1 and w["jobs"] == 1 and w["new_jobs"] == 1
+    assert w["companies"][0]["company"] == "Zoho" and w["strong_matches"] == 1
+    assert client.get("/api/summary?days=14").json()["days"] == 14
+    assert client.get("/api/summary?days=0").status_code == 422
+    assert client.get("/api/summary?days=31").status_code == 422
